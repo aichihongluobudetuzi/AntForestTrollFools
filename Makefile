@@ -3,7 +3,7 @@ CLANG := $(shell xcrun --sdk iphoneos --find clang)
 LIPO := $(shell xcrun --sdk iphoneos --find lipo)
 VERSION := v3.3.2
 # 测试包后缀：确认稳定后置空并升 VERSION 为新的正式版号
-BUILD_TAG := -test3
+BUILD_TAG := -test4
 TARGET := build/AntForestPort-$(VERSION)$(BUILD_TAG).dylib
 IOS14_TARGET := build/AntForestPort-$(VERSION)-iOS14$(BUILD_TAG).dylib
 SOURCES := PortEntry.m antforest/AntForestManager.m antforest/StepSimulator.m antforest/DebugTool/Tool.m antforest/DebugTool/UIView+Toast.m

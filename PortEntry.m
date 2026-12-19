@@ -3240,7 +3240,11 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     taskOrderRow.translatesAutoresizingMaskIntoConstraints = NO;
     taskOrderRow.userInteractionEnabled = YES;
     [taskOrderRow addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(showTaskOrderFromHome)]];
-    UIView *taskOrderIcon = [self iconWithName:@"list.number" size:24];
+    // 与“功能设置”里的图标保持一致：普通 UIImageView + 等比例填充，
+    // 不再套用带绿底的小徽章容器（容器里 14x14 的显示区会把 list.number 压扁变形）。
+    UIImageView *taskOrderIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"list.number"]];
+    taskOrderIcon.tintColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
+    taskOrderIcon.contentMode = UIViewContentModeScaleAspectFit;
     taskOrderIcon.translatesAutoresizingMaskIntoConstraints = NO;
     UILabel *taskOrderTitle = [[UILabel alloc] init];
     taskOrderTitle.text = @"任务执行顺序";
@@ -3265,11 +3269,11 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     self.taskOrderRow = taskOrderRow;
     [NSLayoutConstraint activateConstraints:@[
         [taskOrderIcon.leadingAnchor constraintEqualToAnchor:taskOrderRow.leadingAnchor],
-        [taskOrderIcon.topAnchor constraintEqualToAnchor:taskOrderRow.topAnchor constant:10],
-        [taskOrderIcon.widthAnchor constraintEqualToConstant:30],
-        [taskOrderIcon.heightAnchor constraintEqualToConstant:30],
+        [taskOrderIcon.centerYAnchor constraintEqualToAnchor:taskOrderTitle.centerYAnchor],
+        [taskOrderIcon.widthAnchor constraintEqualToConstant:22],
+        [taskOrderIcon.heightAnchor constraintEqualToConstant:22],
         [taskOrderTitle.topAnchor constraintEqualToAnchor:taskOrderRow.topAnchor constant:9],
-        [taskOrderTitle.leadingAnchor constraintEqualToAnchor:taskOrderIcon.trailingAnchor constant:10],
+        [taskOrderTitle.leadingAnchor constraintEqualToAnchor:taskOrderIcon.trailingAnchor constant:12],
         [taskOrderTitle.trailingAnchor constraintEqualToAnchor:taskOrderChevron.leadingAnchor constant:-8],
         [taskOrderDetail.topAnchor constraintEqualToAnchor:taskOrderTitle.bottomAnchor constant:2],
         [taskOrderDetail.leadingAnchor constraintEqualToAnchor:taskOrderTitle.leadingAnchor],
