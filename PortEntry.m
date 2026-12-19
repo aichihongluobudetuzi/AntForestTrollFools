@@ -2480,7 +2480,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"恢复默认" style:UIBarButtonItemStylePlain target:self action:@selector(resetOrder)];
 
     UILabel *hint = [[UILabel alloc] init];
-    hint.text = @"拖动右侧≡调整顺序；点按任意一行可立即执行该模块。每轮日常任务从上到下依次执行，开关关闭的模块自动跳过，下方显示今日完成状态。";
+    hint.text = @"长按任意一行可上下拖动调整顺序；轻点一行可立即执行该模块。日常任务按从上到下顺序执行，关闭的模块自动跳过，下方显示今日完成状态。";
     hint.font = [UIFont systemFontOfSize:12];
     hint.textColor = UIColor.secondaryLabelColor;
     hint.numberOfLines = 0;
@@ -2513,8 +2513,9 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
     ]];
-    self.tableView.allowsSelectionDuringEditing = YES;
-    [self.tableView setEditing:YES animated:NO];
+    // 不使用编辑态：编辑态的系统拖动控件在 iOS 16 上会被拉伸变形。
+    // 改为系统拖放（长按拖动）+ 自绘的 line.3.horizontal 图标，尺寸完全可控。
+    self.tableView.dragInteractionEnabled = YES;
     [self refreshProgress];
 }
 
@@ -2567,16 +2568,62 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@", status, portDailyTaskDetail(key)];
     cell.detailTextLabel.textColor = completed ? [UIColor colorWithRed:0.07 green:0.45 blue:0.24 alpha:1.0] : UIColor.secondaryLabelColor;
     cell.detailTextLabel.numberOfLines = 2;
-    // 右侧只保留拖动控件：勾选标记与拖动控件同时存在会把 ≡ 图标挤压变形。
-    // 完成状态已由副标题的 ✅/⏳ 与绿色文字表达，这里不再使用 accessory 勾选。
     cell.accessoryType = UITableViewCellAccessoryNone;
-    cell.editingAccessoryType = UITableViewCellAccessoryNone;
-    cell.showsReorderControl = YES;
+    // 右侧手柄用固定尺寸的自绘图标的 accessoryView，绝不参与拉伸。
+    if (![cell.accessoryView isKindOfClass:UIImageView.class]) {
+        UIImageSymbolConfiguration *handleConfig = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightMedium];
+        UIImageView *handle = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"line.3.horizontal" withConfiguration:handleConfig]];
+        handle.tintColor = UIColor.systemGray2Color;
+        handle.contentMode = UIViewContentModeCenter;
+        handle.frame = CGRectMake(0, 0, 28, 28);
+        handle.userInteractionEnabled = NO;
+        cell.accessoryView = handle;
+    }
     return cell;
 }
 
 - (BOOL)tableView:(UITableView *)tableView canMoveRowAtIndexPath:(NSIndexPath *)indexPath {
     return YES;
+}
+
+// 长按拖动换位（系统拖放），不依赖编辑态，因此不会出现被拉伸的 ≡ 图标。
+- (UIDragItem *)tableView:(UITableView *)tableView itemsForBeginningDragSession:(id<UIDragSession>)session atIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.row >= self.order.count) return nil;
+    NSItemProvider *provider = [[NSItemProvider alloc] initWithObject:self.order[indexPath.row]];
+    UIDragItem *item = [[UIDragItem alloc] initWithItemProvider:provider];
+    item.localObject = self.order[indexPath.row];
+    return item;
+}
+
+- (BOOL)tableView:(UITableView *)tableView canHandleDropSession:(id<UIDropSession>)session {
+    return YES;
+}
+
+- (UITableViewDropProposal *)tableView:(UITableView *)tableView dropSessionDidUpdate:(id<UIDropSession>)session withDestinationIndexPath:(NSIndexPath *)destinationIndexPath {
+    if (session.items.count > 0) {
+        return [[UITableViewDropProposal alloc] initWithDropOperation:UIDropOperationMove intent:UITableViewDropIntentInsertAtDestinationIndexPath];
+    }
+    return [[UITableViewDropProposal alloc] initWithDropOperation:UIDropOperationCancel];
+}
+
+- (void)tableView:(UITableView *)tableView performDropWithCoordinator:(id<UITableViewDropCoordinator>)coordinator {
+    NSIndexPath *destination = coordinator.destinationIndexPath;
+    if (!destination) return;
+    NSArray<UITableViewDropItem *> *items = coordinator.items;
+    for (UITableViewDropItem *dropItem in items) {
+        NSString *key = [dropItem.dragItem.localObject isKindOfClass:NSString.class] ? dropItem.dragItem.localObject : nil;
+        if (!key.length) continue;
+        NSUInteger from = [self.order indexOfObject:key];
+        if (from == NSNotFound) continue;
+        [self.order removeObjectAtIndex:from];
+        NSUInteger to = MIN(destination.row, self.order.count);
+        [self.order insertObject:key atIndex:to];
+        [coordinator dropItem:dropItem.dragItem toRowAtIndexPath:[NSIndexPath indexPathForRow:to inSection:0]];
+    }
+    AntForestManager.sharedInstance.dailyTaskExecutionOrder = [self.order copy];
+    [NSUserDefaults.standardUserDefaults setObject:self.order forKey:@"dailyTaskExecutionOrder"];
+    [tableView reloadData];
+    [self refreshProgress];
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -3255,11 +3302,11 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     [self.view addSubview:grabber];
     UIButton *versionButton = [UIButton buttonWithType:UIButtonTypeSystem];
 #if ENABLE_RAIN_CANVAS_PROBE
-    [versionButton setTitle:@"当前版本：v3.3.7 能量雨画布探针版 · 更新日志 ›" forState:UIControlStateNormal];
+    [versionButton setTitle:@"当前版本：v3.3.2 测试版（任务顺序）能量雨画布探针 · 更新日志 ›" forState:UIControlStateNormal];
 #elif ENABLE_PROBE_LOGS
-    [versionButton setTitle:@"当前版本：v3.3.7 能量雨探针版 · 更新日志 ›" forState:UIControlStateNormal];
+    [versionButton setTitle:@"当前版本：v3.3.2 测试版（任务顺序）能量雨探针 · 更新日志 ›" forState:UIControlStateNormal];
 #else
-    [versionButton setTitle:@"当前版本：v3.3.7 正式版 · 更新日志 ›" forState:UIControlStateNormal];
+    [versionButton setTitle:@"当前版本：v3.3.2 测试版（任务顺序） · 更新日志 ›" forState:UIControlStateNormal];
 #endif
     versionButton.titleLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
     [versionButton setTitleColor:[UIColor systemGray2Color] forState:UIControlStateNormal];
