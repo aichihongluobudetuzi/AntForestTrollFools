@@ -175,6 +175,26 @@ dispatch_queue_t globalSerialQueueQuery;
 dispatch_queue_t globalSerialQueueCollect;
 dispatch_queue_t globalSerialQueueTest;
 
+// 日常任务串行链的模块 key。用户可在设置页拖动排序，未识别或缺失的模块会自动回到默认顺序末尾。
++ (NSArray<NSString *> *)defaultDailyTaskExecutionOrder {
+    return @[@"energyRain", @"whackMole", @"ecoLife", @"manor", @"manorDraw", @"goldenBean", @"farm", @"reward", @"patrolNew", @"oceanClean", @"oceanTasks", @"aiFish", @"dodo"];
+}
+
+- (NSArray<NSString *> *)effectiveDailyTaskExecutionOrder {
+    NSArray<NSString *> *defaults = [AntForestManager defaultDailyTaskExecutionOrder];
+    NSArray<NSString *> *saved = [self.dailyTaskExecutionOrder isKindOfClass:NSArray.class] ? self.dailyTaskExecutionOrder : @[];
+    NSMutableArray<NSString *> *result = [NSMutableArray arrayWithCapacity:defaults.count];
+    for (id key in saved) {
+        if ([key isKindOfClass:NSString.class] && [defaults containsObject:key] && ![result containsObject:key]) {
+            [result addObject:key];
+        }
+    }
+    for (NSString *key in defaults) {
+        if (![result containsObject:key]) [result addObject:key];
+    }
+    return result;
+}
+
 +(id)sharedInstance{
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -198,6 +218,10 @@ dispatch_queue_t globalSerialQueueTest;
         shieldReportedFriendsInRound = [NSMutableSet set];
         sDoubleCollectCheckedUsers = [NSMutableSet set];
         afm.rewardTaskStartTime = [[NSUserDefaults standardUserDefaults] stringForKey:@"rewardTaskStartTime"] ?: @"07:00";
+        NSArray *savedTaskOrder = [[NSUserDefaults standardUserDefaults] arrayForKey:@"dailyTaskExecutionOrder"];
+        afm.dailyTaskExecutionOrder = [savedTaskOrder isKindOfClass:NSArray.class] ? [savedTaskOrder copy] : [[AntForestManager defaultDailyTaskExecutionOrder] copy];
+        afm.dailyTaskExecutionOrder = [afm effectiveDailyTaskExecutionOrder];
+        [[NSUserDefaults standardUserDefaults] setObject:afm.dailyTaskExecutionOrder forKey:@"dailyTaskExecutionOrder"];
         [afm ensureBackgroundPulseTimer];
         
         [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationSignificantTimeChangeNotification object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(__unused NSNotification * _Nonnull note) {
@@ -14600,111 +14624,66 @@ static BOOL oceanPlanLoggedThisRound = NO;
                 if (isNewActiveDay) {
                     sLastRoutineActiveDay = [today copy];
                     [defaults setObject:today forKey:@"serialRoutineLastActiveDay"];
-                    [self recordStage:[NSString stringWithFormat:@"日常任务：%@活跃期开启，按顺序逐项串行调度（能量雨 → 打地鼠 → 光盘 → 蚂蚁庄园 → 金豆夺宝 → 芭芭农场 → 领奖励 → 森林寻宝 → 新版保护地 → 神奇海洋 → AI摸鱼 → 神奇物种）...", getTaskActiveStartTimeString()]];
+                    [self recordStage:[NSString stringWithFormat:@"日常任务：%@活跃期开启，按功能设置中的任务执行顺序逐项串行调度（关闭的模块自动跳过）...", getTaskActiveStartTimeString()]];
                 }
                 [defaults synchronize];
             }
             
             NSMutableArray<dispatch_block_t> *steps = [NSMutableArray array];
             if (runMode == 0) {
-                if (self.enableAutoRain) {
-                    [steps addObject:^{
-                        [self runBackgroundEnergyRainWithForce:YES];
-                    }];
-                }
-                if (self.enableAutoEarn) {
-                    [steps addObject:^{
-                        [self runBackgroundWhackMoleWithForce:YES];
-                    }];
-                }
-                if (self.enableAutoEcoLife) {
-                    [steps addObject:^{
-                        [self runBackgroundEcoLifeWithForce:YES];
-                    }];
-                }
-                // 蚂蚁庄园独立走专属 RPC（不占用 vitalityTaskQueue），提前调度确保真后台每次都能稳定触发喂食/雇佣/小课堂
-                if (self.enableAutoManor) {
-                    [steps addObject:^{
-                        [self checkAndRunManorAutomations];
-                    }];
-                    // 蚂蚁庄园装扮抽抽乐作为紧随其后的独立串行步骤：先日常池（含新解锁任务复刷），彻底结束后再 IP 池，绝不与其他模块交错
-                    [steps addObject:^{
-                        [self runManorDrawMachineBackground];
-                    }];
+                NSArray<NSString *> *taskOrder = [self effectiveDailyTaskExecutionOrder];
+                for (NSString *moduleKey in taskOrder) {
+                    if ([moduleKey isEqualToString:@"energyRain"] && self.enableAutoRain) {
+                        [steps addObject:^{ [self runBackgroundEnergyRainWithForce:YES]; }];
+                    } else if ([moduleKey isEqualToString:@"whackMole"] && self.enableAutoEarn) {
+                        [steps addObject:^{ [self runBackgroundWhackMoleWithForce:YES]; }];
+                    } else if ([moduleKey isEqualToString:@"ecoLife"] && self.enableAutoEcoLife) {
+                        [steps addObject:^{ [self runBackgroundEcoLifeWithForce:YES]; }];
+                    } else if ([moduleKey isEqualToString:@"manor"] && self.enableAutoManor) {
+                        // 蚂蚁庄园独立走专属 RPC，不占用 vitalityTaskQueue。
+                        [steps addObject:^{ [self checkAndRunManorAutomations]; }];
+                    } else if ([moduleKey isEqualToString:@"manorDraw"] && self.enableAutoManor) {
+                        // 庄园装扮抽抽乐必须在庄园日常之后完整串行执行。
+                        [steps addObject:^{ [self runManorDrawMachineBackground]; }];
+                    } else if ([moduleKey isEqualToString:@"goldenBean"] && self.enableAutoGoldenBean) {
+                        [steps addObject:^{ [self runGoldenBeanAutomationWithForce:YES]; }];
+                    } else if ([moduleKey isEqualToString:@"farm"] && self.enableAutoFarmTasks) {
+                        [steps addObject:^{ [self queryFarmTaskListWithForce:YES]; }];
+                    } else if ([moduleKey isEqualToString:@"reward"] && self.enableAutoRewardTasks) {
+                        [steps addObject:^{ [self queryVitalityTaskListWithForce:YES]; }];
+                        [steps addObject:^{ [self queryLotteryTaskListWithForce:YES]; }];
+                        [steps addObject:^{ [self queryLeyuanTaskListWithForce:YES]; }];
+                        // 领奖励与绿洲乐园跑完后补一次阶梯大奖终审。
+                        [steps addObject:^{
+                            if (runMode == 0) {
+                                [self queryVitalityTaskListWithForce:YES];
+                                [self claimVitalityStageAwardsIfNeeded];
+                            } else if (sSerialRoutineHadWork) {
+                                [self claimVitalityStageAwardsIfNeeded];
+                            }
+                        }];
+                    } else if ([moduleKey isEqualToString:@"patrolNew"] && self.enableAutoPatrolNew) {
+                        [steps addObject:^{ [self queryMonopolyTaskListWithForce:YES]; }];
+                    } else if ([moduleKey isEqualToString:@"oceanClean"] && self.enableCleanOcean) {
+                        [steps addObject:^{
+                            [self cleanMyOceanThoroughly];
+                            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                                [self queryOceanFriendList];
+                            });
+                        }];
+                    } else if ([moduleKey isEqualToString:@"oceanTasks"] && self.enableAutoOceanTasks) {
+                        [steps addObject:^{ [self queryOceanTaskListWithForce:YES]; }];
+                    } else if ([moduleKey isEqualToString:@"aiFish"] && self.enableAutoAIFish) {
+                        [steps addObject:^{ [self queryAIFishTaskListWithForce:YES]; }];
+                    } else if ([moduleKey isEqualToString:@"dodo"] && self.enableAutoDodoTasks) {
+                        [steps addObject:^{ [self queryDodoTaskListWithForce:YES]; }];
+                    }
                 }
             } else if (runMode == 1 && self.enableAutoManor && sManorSkippedInRound1 && !isManorRiskRestricted()) {
-                // 若首轮期间庄园恰巧在风控冷却中而跳过，补漏时自动补跑一次庄园日常与装扮抽抽乐
+                // 若首轮期间庄园恰巧在风控冷却中而跳过，补漏时优先补跑庄园日常与装扮抽抽乐。
                 sManorSkippedInRound1 = NO;
-                [steps addObject:^{
-                    [self checkAndRunManorAutomations];
-                }];
-                [steps addObject:^{
-                    [self runManorDrawMachineBackground];
-                }];
-            }
-            // 金豆夺宝安排在芭芭农场之前：零消耗先攒支金豆，紧接着芭芭农场直接解锁抽抽乐攒豆档位与抽奖闭环
-            if (self.enableAutoGoldenBean) {
-                [steps addObject:^{
-                    [self runGoldenBeanAutomationWithForce:YES];
-                }];
-            }
-            // 芭芭农场提前至蚂蚁庄园后优先调度，避免排在最后被绿洲乐园/海洋长耗时任务挤占
-            if (self.enableAutoFarmTasks) {
-                [steps addObject:^{
-                    [self queryFarmTaskListWithForce:YES];
-                }];
-            }
-            if (self.enableAutoRewardTasks) {
-                [steps addObject:^{
-                    [self queryVitalityTaskListWithForce:YES];
-                }];
-                [steps addObject:^{
-                    [self queryLotteryTaskListWithForce:YES];
-                }];
-                [steps addObject:^{
-                    [self queryLeyuanTaskListWithForce:YES];
-                }];
-                // 领奖励与绿洲乐园跑完后补一次阶梯大奖终审，确保 12/12 解锁的 +40g / +60g / +100g 直接在首页自动领完
-                if (runMode == 0) {
-                    [steps addObject:^{
-                        [self queryVitalityTaskListWithForce:YES];
-                        [self claimVitalityStageAwardsIfNeeded];
-                    }];
-                } else {
-                    [steps addObject:^{
-                        if (sSerialRoutineHadWork) {
-                            [self claimVitalityStageAwardsIfNeeded];
-                        }
-                    }];
-                }
-            }
-            if (self.enableAutoPatrolNew) {
-                [steps addObject:^{
-                    [self queryMonopolyTaskListWithForce:YES];
-                }];
-            }
-            if (runMode == 0 && self.enableCleanOcean) {
-                [steps addObject:^{
-                    [self cleanMyOceanThoroughly];
-                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                        [self queryOceanFriendList];
-                    });
-                }];
-            }
-            if (self.enableAutoOceanTasks) {
-                [steps addObject:^{
-                    [self queryOceanTaskListWithForce:YES];
-                }];
-            }
-            if (self.enableAutoAIFish) {
-                [steps addObject:^{
-                    [self queryAIFishTaskListWithForce:YES];
-                }];
-            }
-            if (self.enableAutoDodoTasks) {
-                [steps addObject:^{
-                    [self queryDodoTaskListWithForce:YES];
-                }];
+                [steps addObject:^{ [self checkAndRunManorAutomations]; }];
+                [steps addObject:^{ [self runManorDrawMachineBackground]; }];
             }
             
             if (!steps.count) {

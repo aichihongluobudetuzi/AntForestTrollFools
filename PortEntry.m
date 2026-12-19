@@ -1127,6 +1127,49 @@ static void installEarnEnergyCollector(id controller) {
 @property (nonatomic, strong) UIButton *riskCooldownButton;
 @end
 
+@interface AntForestTaskOrderPanel : UIViewController <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, strong) UITableView *tableView;
+@property (nonatomic, strong) NSMutableArray<NSString *> *order;
+@end
+
+static NSString *portDailyTaskTitle(NSString *key) {
+    NSDictionary *titles = @{
+        @"energyRain": @"能量雨",
+        @"whackMole": @"打地鼠赚能量",
+        @"ecoLife": @"光盘行动与绿色打卡",
+        @"manor": @"蚂蚁庄园",
+        @"manorDraw": @"庄园装扮抽抽乐",
+        @"goldenBean": @"金豆夺宝",
+        @"farm": @"芭芭农场",
+        @"reward": @"领奖励 / 森林寻宝 / 绿洲乐园",
+        @"patrolNew": @"新版保护地",
+        @"oceanClean": @"神奇海洋清理",
+        @"oceanTasks": @"神奇海洋任务与答题",
+        @"aiFish": @"AI摸鱼",
+        @"dodo": @"神奇物种"
+    };
+    return titles[key] ?: key;
+}
+
+static NSString *portDailyTaskDetail(NSString *key) {
+    NSDictionary *details = @{
+        @"energyRain": @"后台自动开局并完成能量雨",
+        @"whackMole": @"后台自动完成打地鼠并结算",
+        @"ecoLife": @"后台执行绿色生活打卡和光盘行动",
+        @"manor": @"签到、答题、喂食、收蛋、补雇等庄园日常",
+        @"manorDraw": @"庄园装扮抽抽乐只做任务，不自动抽奖",
+        @"goldenBean": @"零消耗攒金豆并联动农场抽抽乐",
+        @"farm": @"芭芭农场签到、集肥料和农场任务",
+        @"reward": @"领奖励、森林寻宝、绿洲乐园和开宝箱",
+        @"patrolNew": @"新版保护地巡护、掷骰子和事件确认",
+        @"oceanClean": @"清理海域、迎回伙伴和收集海洋奖励",
+        @"oceanTasks": @"海洋日常任务、答题和拼图领奖",
+        @"aiFish": @"AI摸鱼任务、连摸、救鱼和点赞",
+        @"dodo": @"神奇物种任务、抽卡和刮刮卡"
+    };
+    return details[key] ?: @"";
+}
+
 @interface AntForestRainGrantPanel : UIViewController <UITableViewDataSource, UITableViewDelegate, UISearchResultsUpdating>
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) NSArray<NSString *> *friendIds;
@@ -2413,6 +2456,89 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 
 @end
 
+@implementation AntForestTaskOrderPanel
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"日常任务执行顺序";
+    self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+    self.order = [[AntForestManager.sharedInstance effectiveDailyTaskExecutionOrder] mutableCopy];
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"返回" style:UIBarButtonItemStylePlain target:self action:@selector(close)];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"恢复默认" style:UIBarButtonItemStylePlain target:self action:@selector(resetOrder)];
+
+    UILabel *hint = [[UILabel alloc] init];
+    hint.text = @"拖动右侧≡调整顺序。每轮日常任务会从上到下依次执行；开关关闭的模块会自动跳过。";
+    hint.font = [UIFont systemFontOfSize:12];
+    hint.textColor = UIColor.secondaryLabelColor;
+    hint.numberOfLines = 0;
+    hint.translatesAutoresizingMaskIntoConstraints = NO;
+
+    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+    self.tableView.dataSource = self;
+    self.tableView.delegate = self;
+    self.tableView.backgroundColor = UIColor.clearColor;
+    self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:hint];
+    [self.view addSubview:self.tableView];
+    [NSLayoutConstraint activateConstraints:@[
+        [hint.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:12],
+        [hint.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:20],
+        [hint.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-20],
+        [self.tableView.topAnchor constraintEqualToAnchor:hint.bottomAnchor constant:4],
+        [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
+    ]];
+    [self.tableView setEditing:YES animated:NO];
+}
+
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return self.order.count;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"taskOrder"];
+    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"taskOrder"];
+    NSString *key = self.order[indexPath.row];
+    cell.textLabel.text = [NSString stringWithFormat:@"%ld. %@", (long)indexPath.row + 1, portDailyTaskTitle(key)];
+    cell.detailTextLabel.text = portDailyTaskDetail(key);
+    cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+    cell.showsReorderControl = YES;
+    return cell;
+}
+
+- (BOOL)tableView:(UITableView *)tableView canMoveRowAtIndexPath:(NSIndexPath *)indexPath {
+    return YES;
+}
+
+- (void)tableView:(UITableView *)tableView moveRowAtIndexPath:(NSIndexPath *)sourceIndexPath toIndexPath:(NSIndexPath *)destinationIndexPath {
+    NSString *key = self.order[sourceIndexPath.row];
+    [self.order removeObjectAtIndex:sourceIndexPath.row];
+    [self.order insertObject:key atIndex:destinationIndexPath.row];
+    AntForestManager.sharedInstance.dailyTaskExecutionOrder = [self.order copy];
+    [NSUserDefaults.standardUserDefaults setObject:self.order forKey:@"dailyTaskExecutionOrder"];
+    [tableView reloadData];
+}
+
+- (void)resetOrder {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"恢复默认顺序？" message:@"将恢复为项目内置的日常任务顺序。" preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"恢复默认" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *action) {
+        self.order = [[AntForestManager defaultDailyTaskExecutionOrder] mutableCopy];
+        AntForestManager.sharedInstance.dailyTaskExecutionOrder = [self.order copy];
+        [NSUserDefaults.standardUserDefaults setObject:self.order forKey:@"dailyTaskExecutionOrder"];
+        [AntForestManager.sharedInstance recordStage:@"日常任务 · 已恢复默认执行顺序"];
+        [self.tableView reloadData];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)close {
+    [self.navigationController popViewControllerAnimated:YES];
+}
+
+@end
+
 @implementation AntForestSettingsPanel
 
 - (void)viewDidLoad {
@@ -2513,7 +2639,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     [self updateRiskCooldownButtonAppearance];
     
     UIButton *schedule = [self settingsButtonWithTitle:@"定时收取设置" detail:@"管理每日固定收取时刻" icon:@"calendar" action:@selector(showSchedule)];
-    UIButton *step = [self settingsButtonWithTitle:@"步数模拟设置" detail:@"独立配置支付宝可见步数" icon:@"figure.walk" action:@selector(showStepSimulator)];
+    UIButton *taskOrder = [self settingsButtonWithTitle:@"任务执行顺序" detail:@"拖动调整日常任务的串行优先级" icon:@"list.number" action:@selector(showTaskOrder)];
+     UIButton *step = [self settingsButtonWithTitle:@"步数模拟设置" detail:@"独立配置支付宝可见步数" icon:@"figure.walk" action:@selector(showStepSimulator)];
     UIButton *water = [self settingsButtonWithTitle:@"好友浇水设置" detail:@"选择好友、克数与定时任务" icon:@"drop.fill" action:@selector(showWater)];
     NSUInteger rainGrantCount = AntForestManager.sharedInstance.energyRainGrantFriends.count;
     NSString *rainGrantDetail = [NSString stringWithFormat:@"已选 %lu 位好友；森林首页后台满分收能量雨，仅向已选好友赠送以获第 2 场（未选不送）", (unsigned long)rainGrantCount];
@@ -2564,7 +2691,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UIButton *ecoLife = [self settingsButtonWithTitle:@"光盘行动与绿色打卡" detail:@"森林首页后台自动绿色打卡与光盘行动（首次需手动光盘打卡1次缓存照片ID）" icon:@"fork.knife.circle.fill" action:nil];
     UISwitch *ecoLifeSwitch = [[UISwitch alloc] init]; ecoLifeSwitch.on = AntForestManager.sharedInstance.enableAutoEcoLife; ecoLifeSwitch.translatesAutoresizingMaskIntoConstraints = NO; [ecoLifeSwitch addTarget:self action:@selector(toggleAutoEcoLife:) forControlEvents:UIControlEventValueChanged]; [ecoLife addSubview:ecoLifeSwitch];
     
-    [contentView addSubview:quietTipCard]; [contentView addSubview:speedCard]; [contentView addSubview:riskCooldown]; [contentView addSubview:schedule]; [contentView addSubview:step]; [contentView addSubview:water]; [contentView addSubview:rainGrant]; [contentView addSubview:revive]; [contentView addSubview:earn]; [contentView addSubview:ocean]; [contentView addSubview:oceanTasks]; [contentView addSubview:reward]; [contentView addSubview:aiFish]; [contentView addSubview:dodoTasks]; [contentView addSubview:farmTasks]; [contentView addSubview:goldenBean]; [contentView addSubview:manorTasks]; [contentView addSubview:manorHire]; [contentView addSubview:patrolNew]; [contentView addSubview:ecoLife];
+    [contentView addSubview:quietTipCard]; [contentView addSubview:speedCard]; [contentView addSubview:riskCooldown]; [contentView addSubview:schedule]; [contentView addSubview:taskOrder]; [contentView addSubview:step]; [contentView addSubview:water]; [contentView addSubview:rainGrant]; [contentView addSubview:revive]; [contentView addSubview:earn]; [contentView addSubview:ocean]; [contentView addSubview:oceanTasks]; [contentView addSubview:reward]; [contentView addSubview:aiFish]; [contentView addSubview:dodoTasks]; [contentView addSubview:farmTasks]; [contentView addSubview:goldenBean]; [contentView addSubview:manorTasks]; [contentView addSubview:manorHire]; [contentView addSubview:patrolNew]; [contentView addSubview:ecoLife];
     [NSLayoutConstraint activateConstraints:@[
         [contentView.topAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.topAnchor],
         [contentView.leadingAnchor constraintEqualToAnchor:scrollView.contentLayoutGuide.leadingAnchor],
@@ -2576,7 +2703,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [speedCard.topAnchor constraintEqualToAnchor:quietTipCard.bottomAnchor constant:12], [speedCard.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:16], [speedCard.trailingAnchor constraintEqualToAnchor:contentView.trailingAnchor constant:-16], [speedCard.heightAnchor constraintEqualToConstant:70],
         [riskCooldown.topAnchor constraintEqualToAnchor:speedCard.bottomAnchor constant:12], [riskCooldown.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:16], [riskCooldown.trailingAnchor constraintEqualToAnchor:contentView.trailingAnchor constant:-16], [riskCooldown.heightAnchor constraintEqualToConstant:70],
         [schedule.topAnchor constraintEqualToAnchor:riskCooldown.bottomAnchor constant:12], [schedule.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:16], [schedule.trailingAnchor constraintEqualToAnchor:contentView.trailingAnchor constant:-16], [schedule.heightAnchor constraintEqualToConstant:70],
-        [step.topAnchor constraintEqualToAnchor:schedule.bottomAnchor constant:12], [step.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [step.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [step.heightAnchor constraintEqualToConstant:70],
+        [taskOrder.topAnchor constraintEqualToAnchor:schedule.bottomAnchor constant:12], [taskOrder.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [taskOrder.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [taskOrder.heightAnchor constraintEqualToConstant:70],
+         [step.topAnchor constraintEqualToAnchor:taskOrder.bottomAnchor constant:12], [step.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [step.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [step.heightAnchor constraintEqualToConstant:70],
         [water.topAnchor constraintEqualToAnchor:step.bottomAnchor constant:12], [water.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [water.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [water.heightAnchor constraintEqualToConstant:70],
         [rainGrant.topAnchor constraintEqualToAnchor:water.bottomAnchor constant:12], [rainGrant.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [rainGrant.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [rainGrant.heightAnchor constraintEqualToConstant:70],
         [revive.topAnchor constraintEqualToAnchor:rainGrant.bottomAnchor constant:12], [revive.leadingAnchor constraintEqualToAnchor:schedule.leadingAnchor], [revive.trailingAnchor constraintEqualToAnchor:schedule.trailingAnchor], [revive.heightAnchor constraintEqualToConstant:70],
@@ -2655,6 +2783,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     }
 }
 - (void)showSchedule { [self.navigationController pushViewController:[[AntForestSchedulePanel alloc] init] animated:YES]; }
+- (void)showTaskOrder { [self.navigationController pushViewController:[[AntForestTaskOrderPanel alloc] init] animated:YES]; }
 - (void)showStepSimulator { [self.navigationController pushViewController:[[AntForestStepSimulatorPanel alloc] init] animated:YES]; }
 - (void)showWater { [self.navigationController pushViewController:[[AntForestWaterPanel alloc] init] animated:YES]; }
 - (void)showRainGrant { [self.navigationController pushViewController:[[AntForestRainGrantPanel alloc] init] animated:YES]; }
