@@ -97,6 +97,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)isDailyModuleCompletedToday:(NSString *)moduleKey;
 - (nullable NSString *)dailyModuleCompletionTimeToday:(NSString *)moduleKey; // 完成时刻 HH:mm
 - (NSUInteger)dailyCompletedModuleCount;
+- (BOOL)runDailyModuleNow:(NSString *)moduleKey; // 手动立即执行单个日常模块
 @property (nonatomic, weak) id manorBridge; // 蚂蚁庄园 H5 Bridge
 @property (nonatomic, copy) NSString *manorH5Url; // 蚂蚁庄园当前 URL
 @property (nonatomic, copy) NSString *lastManorFarmId; // 庄园 ID

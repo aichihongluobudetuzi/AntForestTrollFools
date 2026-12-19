@@ -287,6 +287,61 @@ static NSString *moduleCompletionTimeNow(void) {
     }
 }
 
+- (BOOL)runDailyModuleNow:(NSString *)moduleKey {
+    if (!moduleKey.length) return NO;
+    if (isEnergyPriorityQuietWindow()) {
+        [self recordStage:@"日常任务 · 手动执行已跳过：当前处于能量优先静默期"];
+        return NO;
+    }
+    if (isForestFriendRestricted()) {
+        [self recordStage:@"日常任务 · 手动执行已跳过：森林风控冷却中"];
+        return NO;
+    }
+    if (!self.enableAutoCollect) {
+        [self recordStage:@"日常任务 · 手动执行已跳过：自动收取总开关未开启"];
+        return NO;
+    }
+    NSString *name = [[self class] dailyTaskDisplayNameForKey:moduleKey];
+    BOOL started = NO;
+    if ([moduleKey isEqualToString:@"energyRain"] && self.enableAutoRain) {
+        [self runBackgroundEnergyRainWithForce:YES]; started = YES;
+    } else if ([moduleKey isEqualToString:@"whackMole"] && self.enableAutoEarn) {
+        [self runBackgroundWhackMoleWithForce:YES]; started = YES;
+    } else if ([moduleKey isEqualToString:@"ecoLife"] && self.enableAutoEcoLife) {
+        [self runBackgroundEcoLifeWithForce:YES]; started = YES;
+    } else if ([moduleKey isEqualToString:@"manor"] && self.enableAutoManor) {
+        [self checkAndRunManorAutomations]; started = YES;
+    } else if ([moduleKey isEqualToString:@"manorDraw"] && self.enableAutoManor) {
+        [self runManorDrawMachineBackground]; started = YES;
+    } else if ([moduleKey isEqualToString:@"goldenBean"] && self.enableAutoGoldenBean) {
+        [self runGoldenBeanAutomationWithForce:YES]; started = YES;
+    } else if ([moduleKey isEqualToString:@"farm"] && self.enableAutoFarmTasks) {
+        [self queryFarmTaskListWithForce:YES]; started = YES;
+    } else if ([moduleKey isEqualToString:@"reward"] && self.enableAutoRewardTasks) {
+        [self queryVitalityTaskListWithForce:YES];
+        [self queryLotteryTaskListWithForce:YES];
+        [self queryLeyuanTaskListWithForce:YES];
+        started = YES;
+    } else if ([moduleKey isEqualToString:@"patrolNew"] && self.enableAutoPatrolNew) {
+        [self queryMonopolyTaskListWithForce:YES]; started = YES;
+    } else if ([moduleKey isEqualToString:@"oceanClean"] && self.enableCleanOcean) {
+        [self cleanMyOceanThoroughly]; started = YES;
+    } else if ([moduleKey isEqualToString:@"oceanTasks"] && self.enableAutoOceanTasks) {
+        [self queryOceanTaskListWithForce:YES]; started = YES;
+    } else if ([moduleKey isEqualToString:@"aiFish"] && self.enableAutoAIFish) {
+        [self queryAIFishTaskListWithForce:YES]; started = YES;
+    } else if ([moduleKey isEqualToString:@"dodo"] && self.enableAutoDodoTasks) {
+        [self queryDodoTaskListWithForce:YES]; started = YES;
+    }
+    if (!started) {
+        [self recordStage:[NSString stringWithFormat:@"日常任务 · %@ 未开启或条件不满足，未执行", name]];
+        return NO;
+    }
+    [self recordStage:[NSString stringWithFormat:@"日常任务 · 手动执行：%@", name]];
+    [self markDailyModuleCompleted:moduleKey];
+    return YES;
+}
+
 - (NSUInteger)dailyCompletedModuleCount {
     [self resetDailyModuleCompletionIfNeeded];
     @synchronized (self) {
@@ -14801,6 +14856,15 @@ static BOOL oceanPlanLoggedThisRound = NO;
                 void (^keepStepAlive)(NSUInteger) = runStepAtIndex;
                 (void)keepStepAlive;
                 __strong typeof(weakSelf) strongSelf = weakSelf;
+                // 关键：只要调度推进到第 idx 步（含链尾收尾），就先把上一步记为“今日已完成”。
+                // 这样即使随后因静默期 / 风控冷却 / 总开关关闭而中断，也不会漏记这一轮最后一个模块。
+                if (idx > 0 && steps.count && idx - 1 < steps.count) {
+                    NSDictionary *finishedStep = steps[idx - 1];
+                    NSString *finishedKey = [finishedStep[@"key"] isKindOfClass:NSString.class] ? finishedStep[@"key"] : nil;
+                    if (finishedKey.length) {
+                        [AntForestManager.sharedInstance markDailyModuleCompleted:finishedKey];
+                    }
+                }
                 if (!strongSelf || myRunToken != sSerialRoutineRunToken || !strongSelf.enableAutoCollect || isEnergyPriorityQuietWindow() || isForestFriendRestricted()) {
                     if (myRunToken == sSerialRoutineRunToken) {
                         sSerialRoutineRunning = NO;
@@ -14826,14 +14890,6 @@ static BOOL oceanPlanLoggedThisRound = NO;
                     sVitalityRefreshPending = NO;
                     sManorDrawRunning = NO;
                     sGbRunning = NO;
-                }
-                // 走到这里说明上一个模块的异步队列、装扮抽抽乐、金豆夺宝与自动刷新均已跑完，记为“已完成”。
-                if (idx > 0 && idx - 1 < steps.count) {
-                    NSDictionary *finishedStep = steps[idx - 1];
-                    NSString *finishedKey = [finishedStep[@"key"] isKindOfClass:NSString.class] ? finishedStep[@"key"] : nil;
-                    if (finishedKey.length) {
-                        [strongSelf markDailyModuleCompleted:finishedKey];
-                    }
                 }
                 if (idx >= steps.count) {
                     if (myRunToken == sSerialRoutineRunToken) {

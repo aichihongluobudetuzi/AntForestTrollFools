@@ -35,13 +35,13 @@ jobs:
       - name: Verify architectures
         run: |
           ls -l build
-          xcrun --sdk iphoneos lipo -info build/AntForestPort-v3.3.5.dylib
-          xcrun --sdk iphoneos lipo -info build/AntForestPort-v3.3.5-iOS14.dylib
+          xcrun --sdk iphoneos lipo -info build/AntForestPort-v3.3.6.dylib
+          xcrun --sdk iphoneos lipo -info build/AntForestPort-v3.3.6-iOS14.dylib
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: AntForestPort-v3.3.5
+          name: AntForestPort-v3.3.6
           path: build/*.dylib
           if-no-files-found: error
 

@@ -2480,7 +2480,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"恢复默认" style:UIBarButtonItemStylePlain target:self action:@selector(resetOrder)];
 
     UILabel *hint = [[UILabel alloc] init];
-    hint.text = @"拖动右侧≡调整顺序。每轮日常任务会从上到下依次执行；开关关闭的模块会自动跳过。下方状态显示今日各模块是否已完成。";
+    hint.text = @"拖动右侧≡调整顺序；点按任意一行可立即执行该模块。每轮日常任务从上到下依次执行，开关关闭的模块自动跳过，下方显示今日完成状态。";
     hint.font = [UIFont systemFontOfSize:12];
     hint.textColor = UIColor.secondaryLabelColor;
     hint.numberOfLines = 0;
@@ -2513,6 +2513,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
     ]];
+    self.tableView.allowsSelectionDuringEditing = YES;
     [self.tableView setEditing:YES animated:NO];
     [self refreshProgress];
 }
@@ -2573,6 +2574,36 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 
 - (BOOL)tableView:(UITableView *)tableView canMoveRowAtIndexPath:(NSIndexPath *)indexPath {
     return YES;
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.row >= self.order.count) return;
+    NSString *key = self.order[indexPath.row];
+    NSString *name = portDailyTaskTitle(key);
+    if (!portDailyTaskEnabled(key)) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"%@ 未开启", name] message:@"该模块开关处于关闭状态，请先在“功能设置”中打开对应开关。" preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    UIAlertController *confirm = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"立即执行 %@？", name] message:@"会立刻单独跑一次该模块，完成后此行状态变为今日已完成。" preferredStyle:UIAlertControllerStyleAlert];
+    [confirm addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [confirm addAction:[UIAlertAction actionWithTitle:@"立即执行" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        BOOL started = [[AntForestManager sharedInstance] runDailyModuleNow:key];
+        if (!started) {
+            UIAlertController *fail = [UIAlertController alertControllerWithTitle:@"未能执行" message:@"当前可能处于能量优先静默期（00:00~00:30、07:00~07:30）、森林风控冷却中，或自动收取总开关未开启。" preferredStyle:UIAlertControllerStyleAlert];
+            [fail addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+            [weakSelf presentViewController:fail animated:YES completion:nil];
+            return;
+        }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [weakSelf refreshProgress];
+            [weakSelf.tableView reloadData];
+        });
+    }]];
+    [self presentViewController:confirm animated:YES completion:nil];
 }
 
 - (void)tableView:(UITableView *)tableView moveRowAtIndexPath:(NSIndexPath *)sourceIndexPath toIndexPath:(NSIndexPath *)destinationIndexPath {
@@ -3221,11 +3252,11 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     [self.view addSubview:grabber];
     UIButton *versionButton = [UIButton buttonWithType:UIButtonTypeSystem];
 #if ENABLE_RAIN_CANVAS_PROBE
-    [versionButton setTitle:@"当前版本：v3.3.5 能量雨画布探针版 · 更新日志 ›" forState:UIControlStateNormal];
+    [versionButton setTitle:@"当前版本：v3.3.6 能量雨画布探针版 · 更新日志 ›" forState:UIControlStateNormal];
 #elif ENABLE_PROBE_LOGS
-    [versionButton setTitle:@"当前版本：v3.3.5 能量雨探针版 · 更新日志 ›" forState:UIControlStateNormal];
+    [versionButton setTitle:@"当前版本：v3.3.6 能量雨探针版 · 更新日志 ›" forState:UIControlStateNormal];
 #else
-    [versionButton setTitle:@"当前版本：v3.3.5 正式版 · 更新日志 ›" forState:UIControlStateNormal];
+    [versionButton setTitle:@"当前版本：v3.3.6 正式版 · 更新日志 ›" forState:UIControlStateNormal];
 #endif
     versionButton.titleLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
     [versionButton setTitleColor:[UIColor systemGray2Color] forState:UIControlStateNormal];
