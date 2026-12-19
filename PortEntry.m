@@ -1130,7 +1130,7 @@ static void installEarnEnergyCollector(id controller) {
 @property (nonatomic, strong) UIButton *taskOrderButton;
 @end
 
-@interface AntForestTaskOrderPanel : UIViewController <UITableViewDataSource, UITableViewDelegate>
+@interface AntForestTaskOrderPanel : UIViewController <UITableViewDataSource, UITableViewDelegate, UITableViewDragDelegate, UITableViewDropDelegate>
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) NSMutableArray<NSString *> *order;
 @property (nonatomic, strong) UILabel *progressLabel;
@@ -2480,7 +2480,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"恢复默认" style:UIBarButtonItemStylePlain target:self action:@selector(resetOrder)];
 
     UILabel *hint = [[UILabel alloc] init];
-    hint.text = @"长按任意一行可上下拖动调整顺序；轻点一行可立即执行该模块。日常任务按从上到下顺序执行，关闭的模块自动跳过，下方显示今日完成状态。";
+    hint.text = @"点右侧 ↑ ↓ 调整执行顺序（也可长按拖动）；轻点一行可立即执行该模块。任务按从上到下顺序执行，关闭的模块自动跳过。";
     hint.font = [UIFont systemFontOfSize:12];
     hint.textColor = UIColor.secondaryLabelColor;
     hint.numberOfLines = 0;
@@ -2516,6 +2516,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     // 不使用编辑态：编辑态的系统拖动控件在 iOS 16 上会被拉伸变形。
     // 改为系统拖放（长按拖动）+ 自绘的 line.3.horizontal 图标，尺寸完全可控。
     self.tableView.dragInteractionEnabled = YES;
+    self.tableView.dragDelegate = self;
+    self.tableView.dropDelegate = self;
     [self refreshProgress];
 }
 
@@ -2569,16 +2571,40 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     cell.detailTextLabel.textColor = completed ? [UIColor colorWithRed:0.07 green:0.45 blue:0.24 alpha:1.0] : UIColor.secondaryLabelColor;
     cell.detailTextLabel.numberOfLines = 2;
     cell.accessoryType = UITableViewCellAccessoryNone;
-    // 右侧手柄用固定尺寸的自绘图标的 accessoryView，绝不参与拉伸。
-    if (![cell.accessoryView isKindOfClass:UIImageView.class]) {
-        UIImageSymbolConfiguration *handleConfig = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightMedium];
-        UIImageView *handle = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"line.3.horizontal" withConfiguration:handleConfig]];
-        handle.tintColor = UIColor.systemGray2Color;
-        handle.contentMode = UIViewContentModeCenter;
-        handle.frame = CGRectMake(0, 0, 28, 28);
-        handle.userInteractionEnabled = NO;
-        cell.accessoryView = handle;
+    // 右侧放 ↑ ↓ 两个按钮：点一下直接换位，不依赖拖动手势，也不会出现图标变形。
+    UIStackView *moveStack = nil;
+    if ([cell.accessoryView isKindOfClass:UIStackView.class]) {
+        moveStack = (UIStackView *)cell.accessoryView;
+    } else {
+        UIButton *upButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        [upButton setImage:[UIImage systemImageNamed:@"chevron.up"] forState:UIControlStateNormal];
+        upButton.tintColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
+        upButton.tag = 9201;
+        upButton.frame = CGRectMake(0, 0, 30, 30);
+        [upButton addTarget:self action:@selector(moveRowUp:) forControlEvents:UIControlEventTouchUpInside];
+
+        UIButton *downButton = [UIButton buttonWithType:UIButtonTypeSystem];
+        [downButton setImage:[UIImage systemImageNamed:@"chevron.down"] forState:UIControlStateNormal];
+        downButton.tintColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
+        downButton.tag = 9202;
+        downButton.frame = CGRectMake(0, 0, 30, 30);
+        [downButton addTarget:self action:@selector(moveRowDown:) forControlEvents:UIControlEventTouchUpInside];
+
+        moveStack = [[UIStackView alloc] initWithArrangedSubviews:@[upButton, downButton]];
+        moveStack.axis = UILayoutConstraintAxisHorizontal;
+        moveStack.spacing = 0;
+        moveStack.alignment = UIStackViewAlignmentCenter;
+        moveStack.frame = CGRectMake(0, 0, 62, 32);
+        cell.accessoryView = moveStack;
     }
+    UIButton *upButton = (UIButton *)[moveStack viewWithTag:9201];
+    UIButton *downButton = (UIButton *)[moveStack viewWithTag:9202];
+    upButton.enabled = (indexPath.row > 0);
+    downButton.enabled = (indexPath.row + 1 < (NSInteger)self.order.count);
+    upButton.alpha = upButton.enabled ? 1.0 : 0.25;
+    downButton.alpha = downButton.enabled ? 1.0 : 0.25;
+    objc_setAssociatedObject(upButton, "portUpRow", @(indexPath.row), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(downButton, "portDownRow", @(indexPath.row), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return cell;
 }
 
@@ -2586,13 +2612,37 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     return YES;
 }
 
+- (void)moveRowUp:(UIButton *)sender {
+    NSNumber *rowBox = objc_getAssociatedObject(sender, "portUpRow");
+    NSInteger row = rowBox ? rowBox.integerValue : -1;
+    if (row <= 0 || row >= (NSInteger)self.order.count) return;
+    [self.order exchangeObjectAtIndex:row withObjectAtIndex:row - 1];
+    [self persistOrderAndReload];
+}
+
+- (void)moveRowDown:(UIButton *)sender {
+    NSNumber *rowBox = objc_getAssociatedObject(sender, "portDownRow");
+    NSInteger row = rowBox ? rowBox.integerValue : -1;
+    if (row < 0 || row + 1 >= (NSInteger)self.order.count) return;
+    [self.order exchangeObjectAtIndex:row withObjectAtIndex:row + 1];
+    [self persistOrderAndReload];
+}
+
+- (void)persistOrderAndReload {
+    AntForestManager.sharedInstance.dailyTaskExecutionOrder = [self.order copy];
+    [NSUserDefaults.standardUserDefaults setObject:self.order forKey:@"dailyTaskExecutionOrder"];
+    [self.tableView reloadData];
+    [self refreshProgress];
+}
+
 // 长按拖动换位（系统拖放），不依赖编辑态，因此不会出现被拉伸的 ≡ 图标。
-- (UIDragItem *)tableView:(UITableView *)tableView itemsForBeginningDragSession:(id<UIDragSession>)session atIndexPath:(NSIndexPath *)indexPath {
-    if (indexPath.row >= self.order.count) return nil;
-    NSItemProvider *provider = [[NSItemProvider alloc] initWithObject:self.order[indexPath.row]];
+- (NSArray<UIDragItem *> *)tableView:(UITableView *)tableView itemsForBeginningDragSession:(id<UIDragSession>)session atIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.row >= self.order.count) return @[];
+    NSString *key = self.order[indexPath.row];
+    NSItemProvider *provider = [[NSItemProvider alloc] initWithObject:key];
     UIDragItem *item = [[UIDragItem alloc] initWithItemProvider:provider];
-    item.localObject = self.order[indexPath.row];
-    return item;
+    item.localObject = key;
+    return @[item];
 }
 
 - (BOOL)tableView:(UITableView *)tableView canHandleDropSession:(id<UIDropSession>)session {
