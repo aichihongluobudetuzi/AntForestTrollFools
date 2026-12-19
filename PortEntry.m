@@ -2567,7 +2567,10 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@", status, portDailyTaskDetail(key)];
     cell.detailTextLabel.textColor = completed ? [UIColor colorWithRed:0.07 green:0.45 blue:0.24 alpha:1.0] : UIColor.secondaryLabelColor;
     cell.detailTextLabel.numberOfLines = 2;
-    cell.accessoryType = completed ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+    // 右侧只保留拖动控件：勾选标记与拖动控件同时存在会把 ≡ 图标挤压变形。
+    // 完成状态已由副标题的 ✅/⏳ 与绿色文字表达，这里不再使用 accessory 勾选。
+    cell.accessoryType = UITableViewCellAccessoryNone;
+    cell.editingAccessoryType = UITableViewCellAccessoryNone;
     cell.showsReorderControl = YES;
     return cell;
 }
@@ -3252,11 +3255,11 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     [self.view addSubview:grabber];
     UIButton *versionButton = [UIButton buttonWithType:UIButtonTypeSystem];
 #if ENABLE_RAIN_CANVAS_PROBE
-    [versionButton setTitle:@"当前版本：v3.3.6 能量雨画布探针版 · 更新日志 ›" forState:UIControlStateNormal];
+    [versionButton setTitle:@"当前版本：v3.3.7 能量雨画布探针版 · 更新日志 ›" forState:UIControlStateNormal];
 #elif ENABLE_PROBE_LOGS
-    [versionButton setTitle:@"当前版本：v3.3.6 能量雨探针版 · 更新日志 ›" forState:UIControlStateNormal];
+    [versionButton setTitle:@"当前版本：v3.3.7 能量雨探针版 · 更新日志 ›" forState:UIControlStateNormal];
 #else
-    [versionButton setTitle:@"当前版本：v3.3.6 正式版 · 更新日志 ›" forState:UIControlStateNormal];
+    [versionButton setTitle:@"当前版本：v3.3.7 正式版 · 更新日志 ›" forState:UIControlStateNormal];
 #endif
     versionButton.titleLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
     [versionButton setTitleColor:[UIColor systemGray2Color] forState:UIControlStateNormal];
