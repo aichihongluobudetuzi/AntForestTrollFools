@@ -3240,11 +3240,9 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     taskOrderRow.translatesAutoresizingMaskIntoConstraints = NO;
     taskOrderRow.userInteractionEnabled = YES;
     [taskOrderRow addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(showTaskOrderFromHome)]];
-    // 与“功能设置”里的图标保持一致：普通 UIImageView + 等比例填充，
-    // 不再套用带绿底的小徽章容器（容器里 14x14 的显示区会把 list.number 压扁变形）。
-    UIImageView *taskOrderIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"list.number"]];
-    taskOrderIcon.tintColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
-    taskOrderIcon.contentMode = UIViewContentModeScaleAspectFit;
+    // 与上面四行完全一致：绿底圆形徽章 + 正方形图标。
+    // 换成箭头上下符号（正方形比例），避免 list.number 这种横向长条符号在小徽章里变形。
+    UIView *taskOrderIcon = [self iconWithName:@"arrow.up.arrow.down" size:24];
     taskOrderIcon.translatesAutoresizingMaskIntoConstraints = NO;
     UILabel *taskOrderTitle = [[UILabel alloc] init];
     taskOrderTitle.text = @"任务执行顺序";
@@ -3261,6 +3259,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     self.taskOrderDetailLabel = taskOrderDetail;
     UIImageView *taskOrderChevron = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"]];
     taskOrderChevron.tintColor = UIColor.systemGray3Color;
+    taskOrderChevron.contentMode = UIViewContentModeCenter;
+    taskOrderChevron.clipsToBounds = YES;
     taskOrderChevron.translatesAutoresizingMaskIntoConstraints = NO;
     [taskOrderRow addSubview:taskOrderIcon];
     [taskOrderRow addSubview:taskOrderTitle];
@@ -3269,11 +3269,11 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     self.taskOrderRow = taskOrderRow;
     [NSLayoutConstraint activateConstraints:@[
         [taskOrderIcon.leadingAnchor constraintEqualToAnchor:taskOrderRow.leadingAnchor],
-        [taskOrderIcon.centerYAnchor constraintEqualToAnchor:taskOrderTitle.centerYAnchor],
-        [taskOrderIcon.widthAnchor constraintEqualToConstant:22],
-        [taskOrderIcon.heightAnchor constraintEqualToConstant:22],
+        [taskOrderIcon.topAnchor constraintEqualToAnchor:taskOrderRow.topAnchor constant:10],
+        [taskOrderIcon.widthAnchor constraintEqualToConstant:30],
+        [taskOrderIcon.heightAnchor constraintEqualToConstant:30],
         [taskOrderTitle.topAnchor constraintEqualToAnchor:taskOrderRow.topAnchor constant:9],
-        [taskOrderTitle.leadingAnchor constraintEqualToAnchor:taskOrderIcon.trailingAnchor constant:12],
+        [taskOrderTitle.leadingAnchor constraintEqualToAnchor:taskOrderIcon.trailingAnchor constant:10],
         [taskOrderTitle.trailingAnchor constraintEqualToAnchor:taskOrderChevron.leadingAnchor constant:-8],
         [taskOrderDetail.topAnchor constraintEqualToAnchor:taskOrderTitle.bottomAnchor constant:2],
         [taskOrderDetail.leadingAnchor constraintEqualToAnchor:taskOrderTitle.leadingAnchor],
@@ -3281,6 +3281,9 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [taskOrderDetail.bottomAnchor constraintEqualToAnchor:taskOrderRow.bottomAnchor constant:-10],
         [taskOrderChevron.trailingAnchor constraintEqualToAnchor:taskOrderRow.trailingAnchor],
         [taskOrderChevron.centerYAnchor constraintEqualToAnchor:taskOrderRow.centerYAnchor],
+        // 固定尺寸 + 居中不缩放，避免箭头被拉伸成巨大的灰色尖角。
+        [taskOrderChevron.widthAnchor constraintEqualToConstant:12],
+        [taskOrderChevron.heightAnchor constraintEqualToConstant:20],
     ]];
     [self updateTaskOrderRowDetail];
 
