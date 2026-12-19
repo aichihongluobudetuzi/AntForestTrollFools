@@ -1095,6 +1095,8 @@ static void installEarnEnergyCollector(id controller) {
 @property (nonatomic, strong) UILabel *totalLabel;
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, strong) UIButton *intervalButton;
+@property (nonatomic, strong) UIView *taskOrderRow;
+@property (nonatomic, strong) UILabel *taskOrderDetailLabel;
 @end
 
 @interface AntForestSchedulePanel : UIViewController <UITableViewDataSource, UITableViewDelegate>
@@ -2598,7 +2600,11 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 }
 
 - (void)close {
-    [self.navigationController popViewControllerAnimated:YES];
+    if (self.navigationController && self.navigationController.viewControllers.count > 1) {
+        [self.navigationController popViewControllerAnimated:YES];
+    } else {
+        [self dismissViewControllerAnimated:YES completion:nil];
+    }
 }
 
 @end
@@ -3148,6 +3154,51 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UIStackView *loopRow = [[UIStackView alloc] initWithArrangedSubviews:@[loopLeading, loopControls]];
     loopRow.alignment = UIStackViewAlignmentCenter; loopRow.distribution = UIStackViewDistributionFill; loopRow.spacing = 10; loopRow.translatesAutoresizingMaskIntoConstraints = NO;
 
+    // 主页直接放“任务执行顺序”入口，副标题实时显示今日模块完成进度。
+    UIView *taskOrderRow = [[UIView alloc] init];
+    taskOrderRow.translatesAutoresizingMaskIntoConstraints = NO;
+    taskOrderRow.userInteractionEnabled = YES;
+    [taskOrderRow addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(showTaskOrderFromHome)]];
+    UIView *taskOrderIcon = [self iconWithName:@"list.number" size:24];
+    taskOrderIcon.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *taskOrderTitle = [[UILabel alloc] init];
+    taskOrderTitle.text = @"任务执行顺序";
+    taskOrderTitle.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
+    taskOrderTitle.textColor = UIColor.labelColor;
+    taskOrderTitle.translatesAutoresizingMaskIntoConstraints = NO;
+    UILabel *taskOrderDetail = [[UILabel alloc] init];
+    taskOrderDetail.font = [UIFont systemFontOfSize:11.5];
+    taskOrderDetail.textColor = UIColor.secondaryLabelColor;
+    taskOrderDetail.numberOfLines = 2;
+    taskOrderDetail.adjustsFontSizeToFitWidth = YES;
+    taskOrderDetail.minimumScaleFactor = 0.8;
+    taskOrderDetail.translatesAutoresizingMaskIntoConstraints = NO;
+    self.taskOrderDetailLabel = taskOrderDetail;
+    UIImageView *taskOrderChevron = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"]];
+    taskOrderChevron.tintColor = UIColor.systemGray3Color;
+    taskOrderChevron.translatesAutoresizingMaskIntoConstraints = NO;
+    [taskOrderRow addSubview:taskOrderIcon];
+    [taskOrderRow addSubview:taskOrderTitle];
+    [taskOrderRow addSubview:taskOrderDetail];
+    [taskOrderRow addSubview:taskOrderChevron];
+    self.taskOrderRow = taskOrderRow;
+    [NSLayoutConstraint activateConstraints:@[
+        [taskOrderIcon.leadingAnchor constraintEqualToAnchor:taskOrderRow.leadingAnchor],
+        [taskOrderIcon.topAnchor constraintEqualToAnchor:taskOrderRow.topAnchor constant:10],
+        [taskOrderIcon.widthAnchor constraintEqualToConstant:30],
+        [taskOrderIcon.heightAnchor constraintEqualToConstant:30],
+        [taskOrderTitle.topAnchor constraintEqualToAnchor:taskOrderRow.topAnchor constant:9],
+        [taskOrderTitle.leadingAnchor constraintEqualToAnchor:taskOrderIcon.trailingAnchor constant:10],
+        [taskOrderTitle.trailingAnchor constraintEqualToAnchor:taskOrderChevron.leadingAnchor constant:-8],
+        [taskOrderDetail.topAnchor constraintEqualToAnchor:taskOrderTitle.bottomAnchor constant:2],
+        [taskOrderDetail.leadingAnchor constraintEqualToAnchor:taskOrderTitle.leadingAnchor],
+        [taskOrderDetail.trailingAnchor constraintEqualToAnchor:taskOrderChevron.leadingAnchor constant:-8],
+        [taskOrderDetail.bottomAnchor constraintEqualToAnchor:taskOrderRow.bottomAnchor constant:-10],
+        [taskOrderChevron.trailingAnchor constraintEqualToAnchor:taskOrderRow.trailingAnchor],
+        [taskOrderChevron.centerYAnchor constraintEqualToAnchor:taskOrderRow.centerYAnchor],
+    ]];
+    [self updateTaskOrderRowDetail];
+
     self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
     self.tableView.dataSource = self;
     self.tableView.rowHeight = UITableViewAutomaticDimension;
@@ -3170,11 +3221,11 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     [self.view addSubview:grabber];
     UIButton *versionButton = [UIButton buttonWithType:UIButtonTypeSystem];
 #if ENABLE_RAIN_CANVAS_PROBE
-    [versionButton setTitle:@"当前版本：v3.3.2 能量雨画布探针版 · 更新日志 ›" forState:UIControlStateNormal];
+    [versionButton setTitle:@"当前版本：v3.3.5 能量雨画布探针版 · 更新日志 ›" forState:UIControlStateNormal];
 #elif ENABLE_PROBE_LOGS
-    [versionButton setTitle:@"当前版本：v3.3.2 能量雨探针版 · 更新日志 ›" forState:UIControlStateNormal];
+    [versionButton setTitle:@"当前版本：v3.3.5 能量雨探针版 · 更新日志 ›" forState:UIControlStateNormal];
 #else
-    [versionButton setTitle:@"当前版本：v3.3.2 正式版 · 更新日志 ›" forState:UIControlStateNormal];
+    [versionButton setTitle:@"当前版本：v3.3.5 正式版 · 更新日志 ›" forState:UIControlStateNormal];
 #endif
     versionButton.titleLabel.font = [UIFont systemFontOfSize:11 weight:UIFontWeightRegular];
     [versionButton setTitleColor:[UIColor systemGray2Color] forState:UIControlStateNormal];
@@ -3194,7 +3245,9 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     [card addSubview:selfRow];
     [card addSubview:rainRow];
     [card addSubview:loopRow];
-    [card addSubview:divider0]; [card addSubview:divider1]; [card addSubview:divider2];
+    UIView *divider3 = [[UIView alloc] init]; divider3.backgroundColor = UIColor.systemGray5Color; divider3.translatesAutoresizingMaskIntoConstraints = NO;
+    [card addSubview:taskOrderRow];
+    [card addSubview:divider0]; [card addSubview:divider1]; [card addSubview:divider2]; [card addSubview:divider3];
     [NSLayoutConstraint activateConstraints:@[
         [grabber.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:10],
         [grabber.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
@@ -3247,7 +3300,13 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [divider2.topAnchor constraintEqualToAnchor:loopRow.topAnchor constant:-5],
         [divider2.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16], [divider2.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16], [divider2.heightAnchor constraintEqualToConstant:1],
         
-        [card.bottomAnchor constraintEqualToAnchor:loopRow.bottomAnchor constant:10],
+        [divider3.topAnchor constraintEqualToAnchor:loopRow.bottomAnchor constant:8],
+        [divider3.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16], [divider3.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16], [divider3.heightAnchor constraintEqualToConstant:1],
+        
+        [taskOrderRow.topAnchor constraintEqualToAnchor:divider3.bottomAnchor constant:4],
+        [taskOrderRow.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16],
+        [taskOrderRow.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16],
+        [card.bottomAnchor constraintEqualToAnchor:taskOrderRow.bottomAnchor constant:8],
         [self.tableView.topAnchor constraintEqualToAnchor:card.bottomAnchor constant:8],
         [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
         [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
@@ -3326,6 +3385,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     } else {
         self.totalLabel.text = [NSString stringWithFormat:@"累计\n%ld g", (long)manager.totalCollectedEnergy];
     }
+    [self updateTaskOrderRowDetail];
     [self.tableView reloadData];
 }
 
@@ -3395,6 +3455,43 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:settings];
     navigation.modalPresentationStyle = UIModalPresentationPageSheet;
     [self presentViewController:navigation animated:YES completion:nil];
+}
+
+- (void)showTaskOrderFromHome {
+    UINavigationController *navigation = [[UINavigationController alloc] initWithRootViewController:[[AntForestTaskOrderPanel alloc] init]];
+    navigation.modalPresentationStyle = UIModalPresentationPageSheet;
+    [self presentViewController:navigation animated:YES completion:nil];
+}
+
+// 主页“任务执行顺序”行：显示今日各模块完成进度。
+- (void)updateTaskOrderRowDetail {
+    if (!self.taskOrderDetailLabel) return;
+    AntForestManager *manager = AntForestManager.sharedInstance;
+    [manager resetDailyModuleCompletionIfNeeded];
+    NSUInteger enabled = 0;
+    NSUInteger done = 0;
+    NSMutableArray<NSString *> *pending = [NSMutableArray array];
+    for (NSString *key in [manager effectiveDailyTaskExecutionOrder]) {
+        if (!portDailyTaskEnabled(key)) continue;
+        enabled++;
+        if ([manager isDailyModuleCompletedToday:key]) done++;
+        else [pending addObject:portDailyTaskTitle(key)];
+    }
+    if (!enabled) {
+        self.taskOrderDetailLabel.text = @"点此拖动调整优先级；当前所有模块均未开启";
+        self.taskOrderDetailLabel.textColor = UIColor.secondaryLabelColor;
+    } else if (!pending.count) {
+        self.taskOrderDetailLabel.text = [NSString stringWithFormat:@"今日 %lu/%lu 全部完成 ✅ · 点此调整执行顺序", (unsigned long)done, (unsigned long)enabled];
+        self.taskOrderDetailLabel.textColor = [UIColor colorWithRed:0.07 green:0.45 blue:0.24 alpha:1.0];
+    } else {
+        self.taskOrderDetailLabel.text = [NSString stringWithFormat:@"今日已完成 %lu/%lu · 下一个：%@", (unsigned long)done, (unsigned long)enabled, pending.firstObject ?: @"—"];
+        self.taskOrderDetailLabel.textColor = UIColor.secondaryLabelColor;
+    }
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self updateTaskOrderRowDetail];
 }
 
 - (void)showChangelog {
