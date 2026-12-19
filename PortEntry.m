@@ -2609,8 +2609,8 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 - (void)tableView:(UITableView *)tableView performDropWithCoordinator:(id<UITableViewDropCoordinator>)coordinator {
     NSIndexPath *destination = coordinator.destinationIndexPath;
     if (!destination) return;
-    NSArray<UITableViewDropItem *> *items = coordinator.items;
-    for (UITableViewDropItem *dropItem in items) {
+    NSArray<id<UITableViewDropItem>> *items = coordinator.items;
+    for (id<UITableViewDropItem> dropItem in items) {
         NSString *key = [dropItem.dragItem.localObject isKindOfClass:NSString.class] ? dropItem.dragItem.localObject : nil;
         if (!key.length) continue;
         NSUInteger from = [self.order indexOfObject:key];
