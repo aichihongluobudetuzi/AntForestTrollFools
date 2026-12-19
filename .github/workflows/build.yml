@@ -28,18 +28,20 @@ jobs:
           xcrun --sdk iphoneos --find clang
 
       - name: Build universal dylib
-        run: make
+        run: |
+          rm -f build/*.dylib
+          make
 
       - name: Verify architectures
         run: |
           ls -l build
-          xcrun --sdk iphoneos lipo -info build/AntForestPort-v3.3.3.dylib
-          xcrun --sdk iphoneos lipo -info build/AntForestPort-v3.3.3-iOS14.dylib
+          xcrun --sdk iphoneos lipo -info build/AntForestPort-v3.3.4.dylib
+          xcrun --sdk iphoneos lipo -info build/AntForestPort-v3.3.4-iOS14.dylib
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: AntForestPort-v3.3.3
+          name: AntForestPort-v3.3.4
           path: build/*.dylib
           if-no-files-found: error
 

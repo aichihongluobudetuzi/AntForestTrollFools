@@ -195,6 +195,105 @@ dispatch_queue_t globalSerialQueueTest;
     return result;
 }
 
++ (NSString *)dailyTaskDisplayNameForKey:(NSString *)key {
+    NSDictionary<NSString *, NSString *> *names = @{
+        @"energyRain": @"能量雨",
+        @"whackMole": @"打地鼠赚能量",
+        @"ecoLife": @"光盘行动与绿色打卡",
+        @"manor": @"蚂蚁庄园",
+        @"manorDraw": @"庄园装扮抽抽乐",
+        @"goldenBean": @"金豆夺宝",
+        @"farm": @"芭芭农场",
+        @"reward": @"领奖励 / 森林寻宝 / 绿洲乐园",
+        @"patrolNew": @"新版保护地",
+        @"oceanClean": @"神奇海洋清理",
+        @"oceanTasks": @"神奇海洋任务与答题",
+        @"aiFish": @"AI摸鱼",
+        @"dodo": @"神奇物种"
+    };
+    return names[key] ?: key;
+}
+
+// 当日各模块完成时刻（HH:mm），跨天自动清空。用于设置页显示“哪个模块已经完成”。
+static NSMutableDictionary<NSString *, NSString *> *sDailyModuleCompletionTimes = nil;
+static NSString *sDailyModuleCompletionDay = nil;
+
+static NSString *moduleCompletionTimeNow(void) {
+    NSDateFormatter *fmt = [[NSDateFormatter alloc] init];
+    fmt.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    fmt.dateFormat = @"HH:mm";
+    return [fmt stringFromDate:[NSDate date]];
+}
+
+- (void)resetDailyModuleCompletionIfNeeded {
+    NSString *today = getCurrentDateString();
+    if (!today.length) return;
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    @synchronized (self) {
+        if (!sDailyModuleCompletionDay.length) {
+            sDailyModuleCompletionDay = [defaults stringForKey:@"dailyModuleCompletionDay"];
+            NSDictionary *saved = [defaults dictionaryForKey:@"dailyModuleCompletionTimes"];
+            sDailyModuleCompletionTimes = [saved isKindOfClass:NSDictionary.class] ? [saved mutableCopy] : [NSMutableDictionary dictionary];
+            if (!sDailyModuleCompletionTimes) sDailyModuleCompletionTimes = [NSMutableDictionary dictionary];
+        }
+        if (![sDailyModuleCompletionDay isEqualToString:today]) {
+            sDailyModuleCompletionDay = [today copy];
+            [sDailyModuleCompletionTimes removeAllObjects];
+            [defaults setObject:today forKey:@"dailyModuleCompletionDay"];
+            [defaults setObject:@{} forKey:@"dailyModuleCompletionTimes"];
+            [defaults synchronize];
+        }
+    }
+}
+
+- (BOOL)markDailyModuleCompleted:(NSString *)moduleKey {
+    if (!moduleKey.length) return NO;
+    [self resetDailyModuleCompletionIfNeeded];
+    BOOL isFirstTimeToday = NO;
+    NSString *timeText = moduleCompletionTimeNow();
+    NSDictionary *snapshot = nil;
+    @synchronized (self) {
+        if (!sDailyModuleCompletionTimes) sDailyModuleCompletionTimes = [NSMutableDictionary dictionary];
+        if (!sDailyModuleCompletionTimes[moduleKey]) isFirstTimeToday = YES;
+        sDailyModuleCompletionTimes[moduleKey] = timeText;
+        snapshot = [sDailyModuleCompletionTimes copy];
+    }
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setObject:sDailyModuleCompletionDay ?: getCurrentDateString() forKey:@"dailyModuleCompletionDay"];
+    [defaults setObject:snapshot forKey:@"dailyModuleCompletionTimes"];
+    if (isFirstTimeToday) {
+        [self recordStage:[NSString stringWithFormat:@"✅ 模块完成：%@（%@）", [[self class] dailyTaskDisplayNameForKey:moduleKey], timeText]];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"LogUpdated" object:nil];
+        });
+    }
+    return isFirstTimeToday;
+}
+
+- (BOOL)isDailyModuleCompletedToday:(NSString *)moduleKey {
+    if (!moduleKey.length) return NO;
+    [self resetDailyModuleCompletionIfNeeded];
+    @synchronized (self) {
+        return sDailyModuleCompletionTimes[moduleKey] != nil;
+    }
+}
+
+- (nullable NSString *)dailyModuleCompletionTimeToday:(NSString *)moduleKey {
+    if (!moduleKey.length) return nil;
+    [self resetDailyModuleCompletionIfNeeded];
+    @synchronized (self) {
+        id value = sDailyModuleCompletionTimes[moduleKey];
+        return [value isKindOfClass:NSString.class] ? value : nil;
+    }
+}
+
+- (NSUInteger)dailyCompletedModuleCount {
+    [self resetDailyModuleCompletionIfNeeded];
+    @synchronized (self) {
+        return sDailyModuleCompletionTimes.count;
+    }
+}
+
 +(id)sharedInstance{
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -14629,61 +14728,62 @@ static BOOL oceanPlanLoggedThisRound = NO;
                 [defaults synchronize];
             }
             
-            NSMutableArray<dispatch_block_t> *steps = [NSMutableArray array];
+            NSMutableArray<NSDictionary *> *steps = [NSMutableArray array];
             if (runMode == 0) {
                 NSArray<NSString *> *taskOrder = [self effectiveDailyTaskExecutionOrder];
                 for (NSString *moduleKey in taskOrder) {
                     if ([moduleKey isEqualToString:@"energyRain"] && self.enableAutoRain) {
-                        [steps addObject:^{ [self runBackgroundEnergyRainWithForce:YES]; }];
+                        [steps addObject:@{@"key": moduleKey, @"block": ^{ [self runBackgroundEnergyRainWithForce:YES]; }}];
                     } else if ([moduleKey isEqualToString:@"whackMole"] && self.enableAutoEarn) {
-                        [steps addObject:^{ [self runBackgroundWhackMoleWithForce:YES]; }];
+                        [steps addObject:@{@"key": moduleKey, @"block": ^{ [self runBackgroundWhackMoleWithForce:YES]; }}];
                     } else if ([moduleKey isEqualToString:@"ecoLife"] && self.enableAutoEcoLife) {
-                        [steps addObject:^{ [self runBackgroundEcoLifeWithForce:YES]; }];
+                        [steps addObject:@{@"key": moduleKey, @"block": ^{ [self runBackgroundEcoLifeWithForce:YES]; }}];
                     } else if ([moduleKey isEqualToString:@"manor"] && self.enableAutoManor) {
                         // 蚂蚁庄园独立走专属 RPC，不占用 vitalityTaskQueue。
-                        [steps addObject:^{ [self checkAndRunManorAutomations]; }];
+                        [steps addObject:@{@"key": moduleKey, @"block": ^{ [self checkAndRunManorAutomations]; }}];
                     } else if ([moduleKey isEqualToString:@"manorDraw"] && self.enableAutoManor) {
                         // 庄园装扮抽抽乐必须在庄园日常之后完整串行执行。
-                        [steps addObject:^{ [self runManorDrawMachineBackground]; }];
+                        [steps addObject:@{@"key": moduleKey, @"block": ^{ [self runManorDrawMachineBackground]; }}];
                     } else if ([moduleKey isEqualToString:@"goldenBean"] && self.enableAutoGoldenBean) {
-                        [steps addObject:^{ [self runGoldenBeanAutomationWithForce:YES]; }];
+                        [steps addObject:@{@"key": moduleKey, @"block": ^{ [self runGoldenBeanAutomationWithForce:YES]; }}];
                     } else if ([moduleKey isEqualToString:@"farm"] && self.enableAutoFarmTasks) {
-                        [steps addObject:^{ [self queryFarmTaskListWithForce:YES]; }];
+                        [steps addObject:@{@"key": moduleKey, @"block": ^{ [self queryFarmTaskListWithForce:YES]; }}];
                     } else if ([moduleKey isEqualToString:@"reward"] && self.enableAutoRewardTasks) {
-                        [steps addObject:^{ [self queryVitalityTaskListWithForce:YES]; }];
-                        [steps addObject:^{ [self queryLotteryTaskListWithForce:YES]; }];
-                        [steps addObject:^{ [self queryLeyuanTaskListWithForce:YES]; }];
-                        // 领奖励与绿洲乐园跑完后补一次阶梯大奖终审。
-                        [steps addObject:^{
+                        dispatch_block_t rewardBlock = ^{
+                            [self queryVitalityTaskListWithForce:YES];
+                            [self queryLotteryTaskListWithForce:YES];
+                            [self queryLeyuanTaskListWithForce:YES];
+                            // 领奖励与绿洲乐园跑完后补一次阶梯大奖终审。
                             if (runMode == 0) {
                                 [self queryVitalityTaskListWithForce:YES];
                                 [self claimVitalityStageAwardsIfNeeded];
                             } else if (sSerialRoutineHadWork) {
                                 [self claimVitalityStageAwardsIfNeeded];
                             }
-                        }];
+                        };
+                        [steps addObject:@{@"key": moduleKey, @"block": rewardBlock}];
                     } else if ([moduleKey isEqualToString:@"patrolNew"] && self.enableAutoPatrolNew) {
-                        [steps addObject:^{ [self queryMonopolyTaskListWithForce:YES]; }];
+                        [steps addObject:@{@"key": moduleKey, @"block": ^{ [self queryMonopolyTaskListWithForce:YES]; }}];
                     } else if ([moduleKey isEqualToString:@"oceanClean"] && self.enableCleanOcean) {
-                        [steps addObject:^{
+                        [steps addObject:@{@"key": moduleKey, @"block": ^{
                             [self cleanMyOceanThoroughly];
                             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                                 [self queryOceanFriendList];
                             });
-                        }];
+                        }}];
                     } else if ([moduleKey isEqualToString:@"oceanTasks"] && self.enableAutoOceanTasks) {
-                        [steps addObject:^{ [self queryOceanTaskListWithForce:YES]; }];
+                        [steps addObject:@{@"key": moduleKey, @"block": ^{ [self queryOceanTaskListWithForce:YES]; }}];
                     } else if ([moduleKey isEqualToString:@"aiFish"] && self.enableAutoAIFish) {
-                        [steps addObject:^{ [self queryAIFishTaskListWithForce:YES]; }];
+                        [steps addObject:@{@"key": moduleKey, @"block": ^{ [self queryAIFishTaskListWithForce:YES]; }}];
                     } else if ([moduleKey isEqualToString:@"dodo"] && self.enableAutoDodoTasks) {
-                        [steps addObject:^{ [self queryDodoTaskListWithForce:YES]; }];
+                        [steps addObject:@{@"key": moduleKey, @"block": ^{ [self queryDodoTaskListWithForce:YES]; }}];
                     }
                 }
             } else if (runMode == 1 && self.enableAutoManor && sManorSkippedInRound1 && !isManorRiskRestricted()) {
                 // 若首轮期间庄园恰巧在风控冷却中而跳过，补漏时优先补跑庄园日常与装扮抽抽乐。
                 sManorSkippedInRound1 = NO;
-                [steps addObject:^{ [self checkAndRunManorAutomations]; }];
-                [steps addObject:^{ [self runManorDrawMachineBackground]; }];
+                [steps addObject:@{@"key": @"manor", @"block": ^{ [self checkAndRunManorAutomations]; }}];
+                [steps addObject:@{@"key": @"manorDraw", @"block": ^{ [self runManorDrawMachineBackground]; }}];
             }
             
             if (!steps.count) {
@@ -14726,6 +14826,14 @@ static BOOL oceanPlanLoggedThisRound = NO;
                     sVitalityRefreshPending = NO;
                     sManorDrawRunning = NO;
                     sGbRunning = NO;
+                }
+                // 走到这里说明上一个模块的异步队列、装扮抽抽乐、金豆夺宝与自动刷新均已跑完，记为“已完成”。
+                if (idx > 0 && idx - 1 < steps.count) {
+                    NSDictionary *finishedStep = steps[idx - 1];
+                    NSString *finishedKey = [finishedStep[@"key"] isKindOfClass:NSString.class] ? finishedStep[@"key"] : nil;
+                    if (finishedKey.length) {
+                        [strongSelf markDailyModuleCompleted:finishedKey];
+                    }
                 }
                 if (idx >= steps.count) {
                     if (myRunToken == sSerialRoutineRunToken) {
@@ -14795,7 +14903,8 @@ static BOOL oceanPlanLoggedThisRound = NO;
                 sVitalityAutoRefreshRounds = 0;
                 sFarmAutoRefreshRounds = 0;
                 sVitalityRefreshPending = NO;
-                dispatch_block_t stepBlock = steps[idx];
+                NSDictionary *currentStep = steps[idx];
+                dispatch_block_t stepBlock = (dispatch_block_t)currentStep[@"block"];
                 if (stepBlock) stepBlock();
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                     if (runStepAtIndex) runStepAtIndex(idx + 1);

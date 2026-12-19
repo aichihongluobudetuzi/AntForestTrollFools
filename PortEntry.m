@@ -1125,30 +1125,41 @@ static void installEarnEnergyCollector(id controller) {
 @property (nonatomic, strong) UIButton *manorHireButton;
 @property (nonatomic, strong) UILabel *speedModeDetailLabel;
 @property (nonatomic, strong) UIButton *riskCooldownButton;
+@property (nonatomic, strong) UIButton *taskOrderButton;
 @end
 
 @interface AntForestTaskOrderPanel : UIViewController <UITableViewDataSource, UITableViewDelegate>
 @property (nonatomic, strong) UITableView *tableView;
 @property (nonatomic, strong) NSMutableArray<NSString *> *order;
+@property (nonatomic, strong) UILabel *progressLabel;
 @end
 
 static NSString *portDailyTaskTitle(NSString *key) {
-    NSDictionary *titles = @{
-        @"energyRain": @"能量雨",
-        @"whackMole": @"打地鼠赚能量",
-        @"ecoLife": @"光盘行动与绿色打卡",
-        @"manor": @"蚂蚁庄园",
-        @"manorDraw": @"庄园装扮抽抽乐",
-        @"goldenBean": @"金豆夺宝",
-        @"farm": @"芭芭农场",
-        @"reward": @"领奖励 / 森林寻宝 / 绿洲乐园",
-        @"patrolNew": @"新版保护地",
-        @"oceanClean": @"神奇海洋清理",
-        @"oceanTasks": @"神奇海洋任务与答题",
-        @"aiFish": @"AI摸鱼",
-        @"dodo": @"神奇物种"
-    };
-    return titles[key] ?: key;
+    return [AntForestManager dailyTaskDisplayNameForKey:key];
+}
+
+static BOOL portDailyTaskEnabled(NSString *key) {
+    AntForestManager *manager = AntForestManager.sharedInstance;
+    if ([key isEqualToString:@"energyRain"]) return manager.enableAutoRain;
+    if ([key isEqualToString:@"whackMole"]) return manager.enableAutoEarn;
+    if ([key isEqualToString:@"ecoLife"]) return manager.enableAutoEcoLife;
+    if ([key isEqualToString:@"manor"] || [key isEqualToString:@"manorDraw"]) return manager.enableAutoManor;
+    if ([key isEqualToString:@"goldenBean"]) return manager.enableAutoGoldenBean;
+    if ([key isEqualToString:@"farm"]) return manager.enableAutoFarmTasks;
+    if ([key isEqualToString:@"reward"]) return manager.enableAutoRewardTasks;
+    if ([key isEqualToString:@"patrolNew"]) return manager.enableAutoPatrolNew;
+    if ([key isEqualToString:@"oceanClean"]) return manager.enableCleanOcean;
+    if ([key isEqualToString:@"oceanTasks"]) return manager.enableAutoOceanTasks;
+    if ([key isEqualToString:@"aiFish"]) return manager.enableAutoAIFish;
+    if ([key isEqualToString:@"dodo"]) return manager.enableAutoDodoTasks;
+    return NO;
+}
+
+static NSString *portDailyTaskStatusText(NSString *key) {
+    AntForestManager *manager = AntForestManager.sharedInstance;
+    if (!portDailyTaskEnabled(key)) return @"已关闭";
+    NSString *time = [manager dailyModuleCompletionTimeToday:key];
+    return time.length ? [NSString stringWithFormat:@"✅ 今日 %@ 已完成", time] : @"⏳ 今日未执行";
 }
 
 static NSString *portDailyTaskDetail(NSString *key) {
@@ -2467,29 +2478,74 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"恢复默认" style:UIBarButtonItemStylePlain target:self action:@selector(resetOrder)];
 
     UILabel *hint = [[UILabel alloc] init];
-    hint.text = @"拖动右侧≡调整顺序。每轮日常任务会从上到下依次执行；开关关闭的模块会自动跳过。";
+    hint.text = @"拖动右侧≡调整顺序。每轮日常任务会从上到下依次执行；开关关闭的模块会自动跳过。下方状态显示今日各模块是否已完成。";
     hint.font = [UIFont systemFontOfSize:12];
     hint.textColor = UIColor.secondaryLabelColor;
     hint.numberOfLines = 0;
     hint.translatesAutoresizingMaskIntoConstraints = NO;
 
+    self.progressLabel = [[UILabel alloc] init];
+    self.progressLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+    self.progressLabel.textColor = [UIColor colorWithRed:0.07 green:0.31 blue:0.18 alpha:1.0];
+    self.progressLabel.numberOfLines = 1;
+    self.progressLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
     self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
     self.tableView.dataSource = self;
     self.tableView.delegate = self;
     self.tableView.backgroundColor = UIColor.clearColor;
+    self.tableView.rowHeight = 64;
     self.tableView.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:hint];
+    [self.view addSubview:self.progressLabel];
     [self.view addSubview:self.tableView];
     [NSLayoutConstraint activateConstraints:@[
         [hint.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:12],
         [hint.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:20],
         [hint.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-20],
-        [self.tableView.topAnchor constraintEqualToAnchor:hint.bottomAnchor constant:4],
+        [self.progressLabel.topAnchor constraintEqualToAnchor:hint.bottomAnchor constant:10],
+        [self.progressLabel.leadingAnchor constraintEqualToAnchor:hint.leadingAnchor],
+        [self.progressLabel.trailingAnchor constraintEqualToAnchor:hint.trailingAnchor],
+        [self.tableView.topAnchor constraintEqualToAnchor:self.progressLabel.bottomAnchor constant:4],
         [self.tableView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [self.tableView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.tableView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]
     ]];
     [self.tableView setEditing:YES animated:NO];
+    [self refreshProgress];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [self refreshProgress];
+    [self.tableView reloadData];
+}
+
+// 顶部进度：已启用的模块中今日完成多少个，并统计还剩哪些未跑。
+- (void)refreshProgress {
+    AntForestManager *manager = AntForestManager.sharedInstance;
+    [manager resetDailyModuleCompletionIfNeeded];
+    NSUInteger enabled = 0;
+    NSUInteger done = 0;
+    NSMutableArray<NSString *> *pending = [NSMutableArray array];
+    for (NSString *key in self.order) {
+        if (!portDailyTaskEnabled(key)) continue;
+        enabled++;
+        if ([manager isDailyModuleCompletedToday:key]) {
+            done++;
+        } else {
+            [pending addObject:portDailyTaskTitle(key)];
+        }
+    }
+    if (!enabled) {
+        self.progressLabel.text = @"今日进度：所有模块均未开启";
+    } else if (!pending.count) {
+        self.progressLabel.text = [NSString stringWithFormat:@"今日进度：%lu/%lu 全部完成 ✅", (unsigned long)done, (unsigned long)enabled];
+    } else {
+        NSString *pendingText = [pending componentsJoinedByString:@"、"];
+        if (pendingText.length > 22) pendingText = [NSString stringWithFormat:@"%@ 等 %lu 个", pending.firstObject ?: @"", (unsigned long)pending.count];
+        self.progressLabel.text = [NSString stringWithFormat:@"今日进度：%lu/%lu 已完成 · 待执行：%@", (unsigned long)done, (unsigned long)enabled, pendingText];
+    }
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -2500,9 +2556,15 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"taskOrder"];
     if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"taskOrder"];
     NSString *key = self.order[indexPath.row];
+    BOOL enabled = portDailyTaskEnabled(key);
+    BOOL completed = [AntForestManager.sharedInstance isDailyModuleCompletedToday:key];
     cell.textLabel.text = [NSString stringWithFormat:@"%ld. %@", (long)indexPath.row + 1, portDailyTaskTitle(key)];
-    cell.detailTextLabel.text = portDailyTaskDetail(key);
-    cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
+    cell.textLabel.textColor = completed ? [UIColor colorWithRed:0.07 green:0.45 blue:0.24 alpha:1.0] : (enabled ? UIColor.labelColor : UIColor.secondaryLabelColor);
+    NSString *status = portDailyTaskStatusText(key);
+    cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@", status, portDailyTaskDetail(key)];
+    cell.detailTextLabel.textColor = completed ? [UIColor colorWithRed:0.07 green:0.45 blue:0.24 alpha:1.0] : UIColor.secondaryLabelColor;
+    cell.detailTextLabel.numberOfLines = 2;
+    cell.accessoryType = completed ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
     cell.showsReorderControl = YES;
     return cell;
 }
@@ -2518,6 +2580,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     AntForestManager.sharedInstance.dailyTaskExecutionOrder = [self.order copy];
     [NSUserDefaults.standardUserDefaults setObject:self.order forKey:@"dailyTaskExecutionOrder"];
     [tableView reloadData];
+    [self refreshProgress];
 }
 
 - (void)resetOrder {
@@ -2529,6 +2592,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [NSUserDefaults.standardUserDefaults setObject:self.order forKey:@"dailyTaskExecutionOrder"];
         [AntForestManager.sharedInstance recordStage:@"日常任务 · 已恢复默认执行顺序"];
         [self.tableView reloadData];
+        [self refreshProgress];
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
@@ -2640,6 +2704,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     
     UIButton *schedule = [self settingsButtonWithTitle:@"定时收取设置" detail:@"管理每日固定收取时刻" icon:@"calendar" action:@selector(showSchedule)];
     UIButton *taskOrder = [self settingsButtonWithTitle:@"任务执行顺序" detail:@"拖动调整日常任务的串行优先级" icon:@"list.number" action:@selector(showTaskOrder)];
+     self.taskOrderButton = taskOrder;
      UIButton *step = [self settingsButtonWithTitle:@"步数模拟设置" detail:@"独立配置支付宝可见步数" icon:@"figure.walk" action:@selector(showStepSimulator)];
     UIButton *water = [self settingsButtonWithTitle:@"好友浇水设置" detail:@"选择好友、克数与定时任务" icon:@"drop.fill" action:@selector(showWater)];
     NSUInteger rainGrantCount = AntForestManager.sharedInstance.energyRainGrantFriends.count;
@@ -2762,6 +2827,7 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self updateRiskCooldownButtonAppearance];
+    [self updateTaskOrderButtonDetail];
     if (self.rainGrantButton) {
         UILabel *detailLabel = (UILabel *)[self.rainGrantButton viewWithTag:1002];
         if (detailLabel) {
@@ -2784,6 +2850,32 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
 }
 - (void)showSchedule { [self.navigationController pushViewController:[[AntForestSchedulePanel alloc] init] animated:YES]; }
 - (void)showTaskOrder { [self.navigationController pushViewController:[[AntForestTaskOrderPanel alloc] init] animated:YES]; }
+
+// 设置页入口副标题实时显示今日模块完成进度。
+- (void)updateTaskOrderButtonDetail {
+    if (!self.taskOrderButton) return;
+    UILabel *detailLabel = (UILabel *)[self.taskOrderButton viewWithTag:1002];
+    if (!detailLabel) return;
+    AntForestManager *manager = AntForestManager.sharedInstance;
+    [manager resetDailyModuleCompletionIfNeeded];
+    NSUInteger enabled = 0;
+    NSUInteger done = 0;
+    NSMutableArray<NSString *> *pending = [NSMutableArray array];
+    for (NSString *key in [manager effectiveDailyTaskExecutionOrder]) {
+        if (!portDailyTaskEnabled(key)) continue;
+        enabled++;
+        if ([manager isDailyModuleCompletedToday:key]) done++;
+        else [pending addObject:portDailyTaskTitle(key)];
+    }
+    if (!enabled) {
+        detailLabel.text = @"拖动调整日常任务的串行优先级；当前所有模块均未开启";
+    } else if (!pending.count) {
+        detailLabel.text = [NSString stringWithFormat:@"今日 %lu/%lu 全部完成 ✅ · 点击可调整执行顺序", (unsigned long)done, (unsigned long)enabled];
+    } else {
+        detailLabel.text = [NSString stringWithFormat:@"今日已完成 %lu/%lu · 下一个待执行：%@", (unsigned long)done, (unsigned long)enabled, pending.firstObject ?: @"—"];
+    }
+    detailLabel.textColor = (!enabled || pending.count) ? UIColor.secondaryLabelColor : [UIColor colorWithRed:0.07 green:0.45 blue:0.24 alpha:1.0];
+}
 - (void)showStepSimulator { [self.navigationController pushViewController:[[AntForestStepSimulatorPanel alloc] init] animated:YES]; }
 - (void)showWater { [self.navigationController pushViewController:[[AntForestWaterPanel alloc] init] animated:YES]; }
 - (void)showRainGrant { [self.navigationController pushViewController:[[AntForestRainGrantPanel alloc] init] animated:YES]; }
