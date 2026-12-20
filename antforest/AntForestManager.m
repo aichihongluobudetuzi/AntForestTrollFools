@@ -177,7 +177,7 @@ dispatch_queue_t globalSerialQueueTest;
 
 // 日常任务串行链的模块 key。用户可在设置页拖动排序，未识别或缺失的模块会自动回到默认顺序末尾。
 + (NSArray<NSString *> *)defaultDailyTaskExecutionOrder {
-    return @[@"energyRain", @"whackMole", @"ecoLife", @"manor", @"manorDraw", @"goldenBean", @"farm", @"reward", @"patrolNew", @"oceanClean", @"oceanTasks", @"aiFish", @"dodo"];
+    return @[@"energyRain", @"whackMole", @"ecoLife", @"manor", @"manorDraw", @"goldenBean", @"farm", @"reward", @"patrolNew", @"oceanClean", @"oceanTasks", @"aiFish", @"dodo", @"revive"];
 }
 
 - (NSArray<NSString *> *)effectiveDailyTaskExecutionOrder {
@@ -209,7 +209,8 @@ dispatch_queue_t globalSerialQueueTest;
         @"oceanClean": @"神奇海洋清理",
         @"oceanTasks": @"神奇海洋任务与答题",
         @"aiFish": @"AI摸鱼",
-        @"dodo": @"神奇物种"
+        @"dodo": @"神奇物种",
+        @"revive": @"自动复活好友过期能量"
     };
     return names[key] ?: key;
 }
@@ -332,6 +333,8 @@ static NSString *moduleCompletionTimeNow(void) {
         [self queryAIFishTaskListWithForce:YES]; started = YES;
     } else if ([moduleKey isEqualToString:@"dodo"] && self.enableAutoDodoTasks) {
         [self queryDodoTaskListWithForce:YES]; started = YES;
+    } else if ([moduleKey isEqualToString:@"revive"] && self.enableAutoRevive) {
+        [self scanFriendsForReviveViaRobFlag]; started = YES;
     }
     if (!started) {
         [self recordStage:[NSString stringWithFormat:@"日常任务 · %@ 未开启或条件不满足，未执行", name]];
@@ -340,6 +343,29 @@ static NSString *moduleCompletionTimeNow(void) {
     [self recordStage:[NSString stringWithFormat:@"日常任务 · 手动执行：%@", name]];
     [self markDailyModuleCompleted:moduleKey];
     return YES;
+}
+
+- (void)runDailyChainNow {
+    NSArray<NSString *> *order = [self effectiveDailyTaskExecutionOrder];
+    if (!order.count) return;
+    [self recordStage:@"日常任务 · 按设置顺序手动执行一轮"];
+    __block NSUInteger idx = 0;
+    __block void (^runNext)(void);
+    __weak typeof(self) weakSelf = self;
+    runNext = ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || idx >= order.count) {
+            runNext = nil;
+            return;
+        }
+        NSString *key = order[idx++];
+        [strongSelf runDailyModuleNow:key];
+        // 12 秒间隔：给上一个模块的异步回包留出处理时间，同时保持严格先后顺序。
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(12.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (runNext) runNext();
+        });
+    };
+    runNext();
 }
 
 - (NSUInteger)dailyCompletedModuleCount {
@@ -14794,8 +14820,11 @@ static BOOL oceanPlanLoggedThisRound = NO;
                     } else if ([moduleKey isEqualToString:@"ecoLife"] && self.enableAutoEcoLife) {
                         [steps addObject:@{@"key": moduleKey, @"block": ^{ [self runBackgroundEcoLifeWithForce:YES]; }}];
                     } else if ([moduleKey isEqualToString:@"manor"] && self.enableAutoManor) {
-                        // 蚂蚁庄园独立走专属 RPC，不占用 vitalityTaskQueue。
-                        [steps addObject:@{@"key": moduleKey, @"block": ^{ [self checkAndRunManorAutomations]; }}];
+                        // 蚂蚁庄园独立走专属 RPC，不占用 vitalityTaskQueue；照看监控与日常任务都归到这一个有序步骤里。
+                        [steps addObject:@{@"key": moduleKey, @"block": ^{
+                            [self checkAndRunManorAutomations];
+                            [self runManorBackgroundMonitor];
+                        }}];
                     } else if ([moduleKey isEqualToString:@"manorDraw"] && self.enableAutoManor) {
                         // 庄园装扮抽抽乐必须在庄园日常之后完整串行执行。
                         [steps addObject:@{@"key": moduleKey, @"block": ^{ [self runManorDrawMachineBackground]; }}];
@@ -14822,6 +14851,7 @@ static BOOL oceanPlanLoggedThisRound = NO;
                     } else if ([moduleKey isEqualToString:@"oceanClean"] && self.enableCleanOcean) {
                         [steps addObject:@{@"key": moduleKey, @"block": ^{
                             [self cleanMyOceanThoroughly];
+                            [self runOceanBackgroundMonitor];
                             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                                 [self queryOceanFriendList];
                             });
@@ -14832,6 +14862,8 @@ static BOOL oceanPlanLoggedThisRound = NO;
                         [steps addObject:@{@"key": moduleKey, @"block": ^{ [self queryAIFishTaskListWithForce:YES]; }}];
                     } else if ([moduleKey isEqualToString:@"dodo"] && self.enableAutoDodoTasks) {
                         [steps addObject:@{@"key": moduleKey, @"block": ^{ [self queryDodoTaskListWithForce:YES]; }}];
+                    } else if ([moduleKey isEqualToString:@"revive"] && self.enableAutoRevive && isWithinReviveHours() && reviveDailyCount() < 6) {
+                        [steps addObject:@{@"key": moduleKey, @"block": ^{ [self scanFriendsForReviveViaRobFlag]; }}];
                     }
                 }
             } else if (runMode == 1 && self.enableAutoManor && sManorSkippedInRound1 && !isManorRiskRestricted()) {
@@ -15002,24 +15034,9 @@ static BOOL oceanPlanLoggedThisRound = NO;
                 // 扫描结束后先静默 6 秒散热，再错峰触发后续低频模块
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(6.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                     if (!strongSelf.enableAutoCollect || isEnergyPriorityQuietWindow() || isForestFriendRestricted()) return;
-                    if (strongSelf.enableAutoManor) {
-                        [strongSelf runManorBackgroundMonitor];
-                    }
-                    if (strongSelf.enableCleanOcean) {
-                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                            if (!isEnergyPriorityQuietWindow() && !isForestFriendRestricted()) {
-                                [strongSelf runOceanBackgroundMonitor];
-                            }
-                        });
-                    }
-                    if (strongSelf.enableAutoRevive && isWithinReviveHours() && reviveDailyCount() < 6) {
-                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                            if (!isForestFriendRestricted()) {
-                                [strongSelf scanFriendsForReviveViaRobFlag];
-                            }
-                        });
-                    }
-                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    // 统一由“日常任务执行顺序”驱动：庄园照看、海洋清理、好友复活都作为链内步骤，
+                    // 不再在链前独立启动，否则会无视用户排序插队执行。
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                         if (localSerial && !isForestFriendRestricted()) {
                             localSerial();
                         }

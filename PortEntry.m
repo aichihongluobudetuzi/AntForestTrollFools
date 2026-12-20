@@ -1154,6 +1154,7 @@ static BOOL portDailyTaskEnabled(NSString *key) {
     if ([key isEqualToString:@"oceanTasks"]) return manager.enableAutoOceanTasks;
     if ([key isEqualToString:@"aiFish"]) return manager.enableAutoAIFish;
     if ([key isEqualToString:@"dodo"]) return manager.enableAutoDodoTasks;
+    if ([key isEqualToString:@"revive"]) return manager.enableAutoRevive;
     return NO;
 }
 
@@ -1178,7 +1179,8 @@ static NSString *portDailyTaskDetail(NSString *key) {
         @"oceanClean": @"清理海域、迎回伙伴和收集海洋奖励",
         @"oceanTasks": @"海洋日常任务、答题和拼图领奖",
         @"aiFish": @"AI摸鱼任务、连摸、救鱼和点赞",
-        @"dodo": @"神奇物种任务、抽卡和刮刮卡"
+        @"dodo": @"神奇物种任务、抽卡和刮刮卡",
+        @"revive": @"全量探测好友过期能量并复活收取"
     };
     return details[key] ?: @"";
 }
@@ -2478,9 +2480,11 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
     self.order = [[AntForestManager.sharedInstance effectiveDailyTaskExecutionOrder] mutableCopy];
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"返回" style:UIBarButtonItemStylePlain target:self action:@selector(close)];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"恢复默认" style:UIBarButtonItemStylePlain target:self action:@selector(resetOrder)];
+    UIBarButtonItem *runNowItem = [[UIBarButtonItem alloc] initWithTitle:@"按序执行" style:UIBarButtonItemStyleDone target:self action:@selector(runChainInOrder)];
+    self.navigationItem.rightBarButtonItems = @[runNowItem, self.navigationItem.rightBarButtonItem];
 
     UILabel *hint = [[UILabel alloc] init];
-    hint.text = @"点右侧 ↑ ↓ 调整执行顺序（也可长按拖动）；轻点一行可立即执行该模块。任务按从上到下顺序执行，关闭的模块自动跳过。";
+    hint.text = @"点右侧 ↑ ↓ 调整顺序（也可长按拖动）；点一行立即执行该模块，右上角「按序执行」按此顺序跑一整轮。庄园照看、海洋清理、好友复活也都在此排序内。";
     hint.font = [UIFont systemFontOfSize:12];
     hint.textColor = UIColor.secondaryLabelColor;
     hint.numberOfLines = 0;
@@ -2726,6 +2730,20 @@ static void portLayoutTableHeaderTip(UITableView *tableView) {
         [AntForestManager.sharedInstance recordStage:@"日常任务 · 已恢复默认执行顺序"];
         [self.tableView reloadData];
         [self refreshProgress];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)runChainInOrder {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"按当前顺序执行一轮？" message:@"会严格按下面从上到下的顺序，每个模块依次执行一次；关闭的模块自动跳过，约需数分钟。" preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"开始执行" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        [[AntForestManager sharedInstance] runDailyChainNow];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [weakSelf refreshProgress];
+            [weakSelf.tableView reloadData];
+        });
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
