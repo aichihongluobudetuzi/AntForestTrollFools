@@ -32,35 +32,52 @@ jobs:
           rm -f build/*.dylib
           make
 
+      - name: Read version from Makefile
+        id: ver
+        run: |
+          version=$(sed -n 's/^VERSION[[:space:]]*:=[[:space:]]*//p' Makefile | head -1)
+          tag=$(sed -n 's/^BUILD_TAG[[:space:]]*:=[[:space:]]*//p' Makefile | head -1)
+          echo "name=${version}${tag}" >> "$GITHUB_OUTPUT"
+          echo "本次产物：AntForestPort-${version}${tag}.dylib / AntForestPort-${version}-iOS14${tag}.dylib"
+
       - name: Verify architectures
         run: |
           ls -l build
-          xcrun --sdk iphoneos lipo -info build/AntForestPort-v3.3.4-test8.dylib
-          xcrun --sdk iphoneos lipo -info build/AntForestPort-v3.3.4-iOS14-test8.dylib
+          for f in build/*.dylib; do
+            echo "== $f"
+            xcrun --sdk iphoneos lipo -info "$f"
+          done
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: AntForestPort-v3.3.4-test8
+          name: AntForestPort-${{ steps.ver.outputs.name }}
           path: build/*.dylib
           if-no-files-found: error
 
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          VERSION_NAME: ${{ steps.ver.outputs.name }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" build/*.dylib \
-            --repo "${GITHUB_REPOSITORY}" \
-            --title "AntForestPort ${GITHUB_REF_NAME} · 任务执行顺序" \
-            --notes "新增：功能设置 → 任务执行顺序，可拖动调整日常任务串行优先级，顺序持久化并支持一键恢复默认。"
-
-      - name: Publish release from dispatch input
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.tag != ''
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release create "${{ github.event.inputs.tag }}" build/*.dylib \
-            --repo "${GITHUB_REPOSITORY}" \
-            --title "AntForestPort ${{ github.event.inputs.tag }} · 任务执行顺序" \
-            --notes "新增：功能设置 → 任务执行顺序，可拖动调整日常任务串行优先级，顺序持久化并支持一键恢复默认。"
+          set -eu
+          if [ "$TAG" != "$VERSION_NAME" ]; then
+            echo "::warning::发布 tag $TAG 与 Makefile 的版本 $VERSION_NAME 不一致"
+          fi
+          case "$TAG" in
+            *-test*) extra_args="--prerelease" ;;
+            *)        extra_args="" ;;
+          esac
+          if [ -f .github/release-notes.md ]; then
+            notes_args="--notes-file .github/release-notes.md"
+          else
+            notes_args="--generate-notes"
+          fi
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" build/*.dylib --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" build/*.dylib --repo "$GITHUB_REPOSITORY" \
+              --title "AntForestPort $TAG" $notes_args $extra_args
+          fi

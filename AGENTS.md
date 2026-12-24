@@ -66,3 +66,10 @@ iOS 14 变体同理，把 `ios15.0` 换成 `ios14.0`，产物名加 `-iOS14`。
   （过滤器 `com.alipay.iphoneclient`，可照抄 `antforest/Package/Library/MobileSubstrate/DynamicLibraries/antforest.plist`）。
 - 注意：本工程的原生形态是 TrollFools 注入的裸 dylib，deb 走 MobileSubstrate 加载路径，
   只有装了 ellekit 一类注入器且设备上有支付宝时才有意义。
+
+## CI（.github/workflows/build.yml）
+
+- 版本号不再写死：工作流从 `Makefile` 的 `VERSION`/`BUILD_TAG` 解析产物名，产物名、artifact 名、Release 标题全部由它推导；`VERSION` 自带 `v` 前缀。
+- Release 说明取自 `.github/release-notes.md`（不存在则用 `--generate-notes`），发版前改这个文件。
+- tag 形如 `*-test*` 自动标预发布；tag 与 Makefile 版本不一致只告警，不失败。
+- 该工作流只能在 GitHub 的 macOS runner 上跑，本机无法验证。
