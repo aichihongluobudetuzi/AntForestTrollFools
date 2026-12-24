@@ -35,7 +35,7 @@ grep -Fq 'sOceanRiskCooldownUntil' "$source_file"
 grep -Fq 'cleanFriendOcean' "$entry_file"
 grep -Fq 'lastCleanedOceanUserId' "$entry_file"
 
-grep -Fq '$(VERSION).dylib' "$makefile"
-grep -Fq '$(VERSION)-iOS14.dylib' "$makefile"
+grep -Fq '$(VERSION)$(BUILD_TAG).dylib' "$makefile"
+grep -Fq '$(VERSION)-iOS14$(BUILD_TAG).dylib' "$makefile"
 
 echo "✅ All Ocean automation checks passed successfully!"
